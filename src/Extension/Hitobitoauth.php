@@ -594,18 +594,18 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 				}
 				if ($button === null) { return $match[0]; }
 				$id = 'hitobito-logout-' . bin2hex(random_bytes(6));
-				$wrapper = $dom->createElement('span');
-				$wrapper->setAttribute('class', 'hitobito-logout-option form-check d-inline-flex align-items-center ms-3');
+				$wrapper = $dom->createElement('div');
+				$wrapper->setAttribute('class', 'hitobito-logout-option form-check d-flex align-items-center mb-3');
 				$checkbox = $dom->createElement('input');
 				foreach (['type' => 'checkbox', 'name' => 'hitobito_logout', 'value' => '1', 'id' => $id,
-					'checked' => 'checked', 'class' => 'form-check-input'] as $name => $value) { $checkbox->setAttribute($name, $value); }
+					'checked' => 'checked', 'class' => 'form-check-input mb-2'] as $name => $value) { $checkbox->setAttribute($name, $value); }
 				$text = $dom->createElement('label');
 				$text->setAttribute('for', $id);
 				$text->setAttribute('class', 'form-check-label ms-2');
 				$text->appendChild($dom->createTextNode($label));
 				$wrapper->appendChild($checkbox);
 				$wrapper->appendChild($text);
-				$button->parentNode->insertBefore($wrapper, $button->nextSibling);
+				$button->parentNode->insertBefore($wrapper, $button);
 				return $dom->saveHTML($form);
 			}
 			finally
