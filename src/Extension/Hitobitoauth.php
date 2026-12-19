@@ -16,6 +16,8 @@ use \Joomla\CMS\Event\CoreEventAware;
 use \Joomla\Event\DispatcherInterface;
 use \Joomla\Event\SubscriberInterface;
 use \Joomla\Event\Event;
+use \Joomla\CMS\Event\User\BeforeSaveEvent;
+use \Joomla\Registry\Registry;
 use \Joomla\Plugin\System\Webauthn\PluginTraits\EventReturnAware;
 
 // Other sources
@@ -117,6 +119,12 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 	 */
 	protected $login_success = false;
 
+	/** True only after this request successfully validated an OAuth callback. */
+	private bool $oauthValidated = false;
+
+	/** Allow only this plugin's provisioning code to set frontend identity links. */
+	private bool $syncingHitobitoUser = false;
+
 	/**
 	 * Error during login process
 	 *
@@ -189,6 +197,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 					'onAfterRoute'			    => 'onAfterRoute',
 					'onContentPrepareForm'	=> 'onContentPrepareForm',
 					'onUserLoginButtons'    => 'onUserLoginButtons',
+					'onUserBeforeSave'      => 'onUserBeforeSave',
 			];
 	}
 
@@ -236,121 +245,87 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 			die;
 		}
 
-    // Start OAuth authentication process
-		if(($this->getApplication()->getInput()->get('task', null)=='oauth' && 
-			$this->getApplication()->getInput()->get('app', null)=='hitobito') ||
-			$this->getApplication()->getInput()->get('state', null)=='oauth' &&
-			$this->getApplication()->getInput()->get('code', null) != null)
+    // Only our state prefix (or an outstanding transaction) identifies an OAuth callback.
+		$input = $this->getApplication()->getInput();
+		$state = $input->get('state', null, 'raw');
+		$hasResponse = $input->get('code', null, 'raw') !== null || $input->get('error', null, 'raw') !== null;
+		$isCallback = (is_string($state) && (str_starts_with($state, 'hitobito.') || $state === 'oauth'))
+			|| ($hasResponse && $this->getApplication()->getUserState('hitobitauth.transaction') !== null);
+
+		if (($input->get('task') === 'oauth' && $input->get('app') === 'hitobito') || $isCallback)
 		{
-			$input = $this->getApplication()->getInput();
 			$this->getApplication()->setUserState('hitobitauth.state', true);
 
-			if($input->get('from',null) !== null)
-			{
-        // Set client to state
-				$this->getApplication()->setUserState('hitobitauth.client', $input->get('from',null));
-			}
-
-			$http  = (new HttpFactory())->getHttp([]);
-
-			$oauth_client = new OAuth2ClientCustom([], $http, $input, $this->getApplication());
-			$oauth_client->setOption('sendheaders',true);
-			$oauth_client->setOption('client_id','token');
-			$oauth_client->setOption('scope',['with_roles']);
-			$oauth_client->setOption('requestparams',['state'=>'oauth','task'=>$input->get('task',null),'access_type'=>'offline']);
-			$oauth_client->setOption('clientid',$this->params->get('clientid',false));
-			$oauth_client->setOption('clientsecret',$this->params->get('clientsecret',false));
-			$oauth_client->setOption('redirecturi',Uri::root());
-			$oauth_client->setOption('authurl',$this->params->get('clienthost','https://demo.hitobito.com').'/oauth/authorize');
-			$oauth_client->setOption('tokenurl',$this->params->get('clienthost','https://demo.hitobito.com').'/oauth/token');
-			
 			try
 			{
+				$oauth_client = $this->createOAuthClient();
 				$oauth_client->authenticate();
 			}
-			catch(\Exception $e)
+			catch(\Throwable $e)
 			{
-				$this->setMessage($e->getMessage(), 'notice');
+				$key = $e->getMessage() === 'PLG_SYSTEM_HITOBITOAUTH_OAUTH_INVALID_STATE'
+					? 'PLG_SYSTEM_HITOBITOAUTH_OAUTH_INVALID_STATE' : 'PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED';
+				$this->setMessage(Text::_($key), 'warning');
+				$this->redirectOAuthResult(false);
+				return;
 			}
-			
+
+			// Initiation redirects without producing a token.
+			if (!$oauth_client->isAuthenticated())
+			{
+				return;
+			}
+
+			$this->oauthValidated = true;
 			$this->token = $oauth_client->getToken()['access_token'];
 			$this->oauth_client = $oauth_client;
 
 			if($oauth_client->isAuthenticated())
 			{
-				if($this->getApplication()->getUserState('hitobitauth.client', null) == 'administrator')
+				try
 				{
-					// Checking credetials in administrator
-					$this->getApplication()->redirect(Route::_('index.php?oauth=success'));
+					$profile = $oauth_client->getProfile($this->params->get('clienthost', 'https://demo.hitobito.com') . '/oauth/profile');
+
+					if ($this->getApplication()->getUserState('hitobitauth.client', null) === 'administrator')
+					{
+						// The credential check also requires a usable profile, not just a token.
+						$this->redirectOAuthResult(true);
+						return;
+					}
+
+					$response = $this->prepareUser($profile);
+				}
+				catch (\Throwable $e)
+				{
+					$this->error = true;
+					$this->oauthValidated = false;
+					$this->login_success = false;
+					$this->credentials = [];
+					$this->roles = [];
+					$this->hitobito_user = false;
+					$this->token = '';
+					$oauth_client->setToken([]);
+					$keys = ['PLG_SYSTEM_HITOBITOAUTH_PROFILE_FAILED', 'PLG_SYSTEM_HITOBITOAUTH_USER_SAVE_FAILED'];
+					$key = in_array($e->getMessage(), $keys, true) ? $e->getMessage() : 'PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED';
+					$this->setMessage(Text::_($key), 'warning');
+					$this->redirectOAuthResult(false);
 					return;
 				}
 
-				// Fetch authenticated user info
-				$opts = [
-					'http'=>[
-						'method'=>'GET',
-						'header'=>"Authorization: Bearer $this->token\r\n" .
-											"X-Scope: with_roles\r\n" .
-											"Accept-Language: de\r\n"
-					]
-				];
-
-				$context = \stream_context_create($opts);
-				$file    = \file_get_contents($this->params->get('clienthost','https://demo.hitobito.com').'/oauth/profile', false, $context);
-
-				// Safe user info to credentials
-				$this->credentials = \json_decode($file, true);
-
-				// Get roles of user based on group
-				$this->roles = $this->getRolesOfGroup($this->params->get('hitobito_groupid', 0));
-
-				// Get hitobito id from current user
-				$this->hitobito_user = $this->getUserByHitobitoID($this->credentials['id']);
-
-				// Authenticate hitobito user
-				$response = new AuthResponse();
-				$options  = [];
-				$this->onUserAuthenticate($options, $response);
-				$allowed_group = $this->isAllowedUsergroup();
-
-				if(!$allowed_group)
+				if ($response->status === Authentication::STATUS_SUCCESS && $this->hitobito_user instanceof User && !$this->error)
 				{
-					// This hitobito user is not part of any allowed usergroup
-					$this->setMessage(Text::_('PLG_SYSTEM_HITOBITOAUTH_AUTH_USERNOTINUSERGROUP'), 'warning');
-				}
-
-				if($response->status === Authentication::STATUS_SUCCESS && $allowed_group)
-				{
-					// Authentication successful
-					if($this->hitobito_user === true && $this->params->get('registrationallowed', true))
-					{
-						// Perform registration
-						$this->registerUser($response);
-					}
-					elseif($this->hitobito_user instanceof User && $this->params->get('updateallowed', true))
-					{
-						// Update the current CMS user based on hitobito data
-						$this->updateUser();
-					}
-				}
-
-				if( $response->status === Authentication::STATUS_SUCCESS && 
-				    $this->hitobito_user instanceof User && $allowed_group
-				  )
-				{
-					// Perform the login to the CMS
-					$options = ['action' => 'core.login.'.($this->getApplication()->isClient('site') ? 'site' : 'admin'), 'autoregister' => false];
+					$options = ['action' => 'core.login.' . ($this->getApplication()->isClient('site') ? 'site' : 'admin'), 'autoregister' => false];
 					$this->login($options, $response);
 				}
 
 				if(!$this->login_success)
 				{
 				  // Login failed
-				  $this->getApplication()->redirect(Route::_('index.php?oauth=failure'));
+				  $this->redirectOAuthResult(false);
 				}
 				else
 				{
-					$this->getApplication()->redirect(Route::_('index.php?oauth=success'));
+					$this->redirectOAuthResult(true);
 				}
 			}
 		}
@@ -366,6 +341,30 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 				$this->resetUserSate();
 			}
 		}
+	}
+
+	/** Build both provider requests with redirects disabled to protect credentials. */
+	protected function createOAuthClient(): OAuth2ClientCustom
+	{
+		$http  = (new HttpFactory())->getHttp(['follow_location' => false]);
+
+		$oauth_client = new OAuth2ClientCustom([], $http, $this->getApplication()->getInput(), $this->getApplication());
+		$oauth_client->setOption('sendheaders',true);
+		$oauth_client->setOption('client_id','token');
+		$oauth_client->setOption('scope',['with_roles']);
+		$oauth_client->setOption('requestparams',['access_type'=>'offline']);
+		$oauth_client->setOption('clientid',$this->params->get('clientid',false));
+		$oauth_client->setOption('clientsecret',$this->params->get('clientsecret',false));
+		$oauth_client->setOption('redirecturi',Uri::root());
+		$oauth_client->setOption('authurl',$this->params->get('clienthost','https://demo.hitobito.com').'/oauth/authorize');
+		$oauth_client->setOption('tokenurl',$this->params->get('clienthost','https://demo.hitobito.com').'/oauth/token');
+		return $oauth_client;
+	}
+
+	/** Finish the popup flow using a local Joomla URL. */
+	protected function redirectOAuthResult(bool $success): void
+	{
+		$this->getApplication()->redirect(Route::_('index.php?oauth=' . ($success ? 'success' : 'failure')));
 	}
 
   /**
@@ -460,9 +459,39 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 		Form::addFormPath(JPATH_PLUGINS . '/' . $this->_type . '/' . $this->_name . '/forms');
 		$form->loadFile('user-form', false);
 
+		if ($this->getApplication()->isClient('site'))
+		{
+			if ($context === 'com_users.registration')
+			{
+				$form->removeField('hitobito_id', 'params');
+			}
+			else
+			{
+				$form->setFieldAttribute('hitobito_id', 'readonly', 'true', 'params');
+			}
+		}
+
     $this->setResult($event, true);
 
 		return;
+	}
+
+	/** Reject forged frontend identity changes, including submissions outside the normal forms. */
+	public function onUserBeforeSave(BeforeSaveEvent $event): void
+	{
+		if (!$this->getApplication()->isClient('site') || $this->syncingHitobitoUser)
+		{
+			return;
+		}
+
+		$old = new Registry($event->getUser()['params'] ?? '');
+		$new = new Registry($event->getData()['params'] ?? '');
+
+		if ((int) $old->get('hitobito_id', 0) !== (int) $new->get('hitobito_id', 0))
+		{
+			$this->getApplication()->enqueueMessage(Text::_('PLG_SYSTEM_HITOBITOAUTH_ID_READONLY'), 'warning');
+			$event->addResult(false);
+		}
 	}
 
 	/**
@@ -475,12 +504,11 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 	 */
 	public function onUserAuthenticate($options, &$response)
 	{
-		if($this->getApplication()->getInput()->get('state',null)=='oauth' &&
-			$this->getApplication()->getInput()->get('code',null) != null)
+		if ($this->oauthValidated)
 		{
 			$response->type = 'JOAuth';
 
-			if($this->getApplication()->getInput()->get('state',null) != 'oauth' || $this->hitobito_user === false
+			if($this->hitobito_user === false
 				|| ($this->params->get('grouprestriction', false) && !\in_array($this->params->get('hitobito_groupid', 0), $this->groups)))
 			{
 				// authentication failed
@@ -499,7 +527,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
 				return false;
 			}
-			elseif($this->getApplication()->getInput()->get('state',null) == 'oauth' && $this->hitobito_user === true)
+			elseif($this->hitobito_user === true)
 			{
 				// authentification successful, joomla user dont exist
 				// hitobito_id was not found in #__users params row
@@ -687,6 +715,65 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 		return Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($id);
 	}
 
+	/** Prepare and persist the authenticated account before dispatching login events. */
+	protected function prepareUser(array $profile): AuthResponse
+	{
+		$this->credentials = $profile;
+		$this->roles = $this->getRolesOfGroup($this->params->get('hitobito_groupid', 0));
+		$this->hitobito_user = $this->getUserByHitobitoID($profile['id']);
+		$response = new AuthResponse();
+		$this->onUserAuthenticate([], $response);
+
+		if (!$this->isAllowedUsergroup())
+		{
+			$response->status = Authentication::STATUS_FAILURE;
+			$this->setMessage(Text::_('PLG_SYSTEM_HITOBITOAUTH_AUTH_USERNOTINUSERGROUP'), 'warning');
+			return $response;
+		}
+
+		if ($response->status === Authentication::STATUS_SUCCESS)
+		{
+			if ($this->hitobito_user === true && $this->params->get('registrationallowed', true))
+			{
+				$this->registerUser($response);
+			}
+			elseif ($this->hitobito_user instanceof User && $this->params->get('updateallowed', true))
+			{
+				$this->updateUser();
+			}
+		}
+
+		return $response;
+	}
+
+	/** A rejected or throwing save must prevent login, with the bypass always reset. */
+	protected function saveHitobitoUser(User $user, bool $updateOnly = false): void
+	{
+		try
+		{
+			if ($this->error)
+			{
+				throw new \RuntimeException('Invalid user group mapping.');
+			}
+
+			$this->syncingHitobitoUser = true;
+			if (!$user->save($updateOnly) || (int) $user->id <= 0)
+			{
+				throw new \RuntimeException('User save was rejected.');
+			}
+		}
+		catch (\Throwable $e)
+		{
+			$this->error = true;
+			$this->hitobito_user = false;
+			throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_USER_SAVE_FAILED', 0, $e);
+		}
+		finally
+		{
+			$this->syncingHitobitoUser = false;
+		}
+	}
+
 	/**
 	 *  Method to create a new CMS user based on hitobito data
 	 * 
@@ -715,18 +802,8 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 		$instance->setParam('admin_language', '');
 		$instance->setParam('language', '');
 
-		// save user
-		if(!$instance->save())
-		{
-			$msg = 'Error in auto registration for user: ' . $response->username;
-			$this->getApplication()->enqueueMessage($msg, 'error');
-			Log::add($msg . '.', Log::WARNING, 'error');
-			$this->setMessage($msg, 'error');
-		}
-		else
-		{
-			$this->hitobito_user = $instance;
-		}
+		$this->saveHitobitoUser($instance);
+		$this->hitobito_user = $instance;
 	}
 
 	/**
@@ -741,13 +818,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 		$this->hitobito_user->groups = $this->getUsergroups();
 		$this->hitobito_user->setParam('hitobito_id', $this->credentials['id']);
 
-		// save user
-		if(!$this->hitobito_user->save(true))
-		{
-			$this->getApplication()->enqueueMessage('Error in updating user data: ' . $this->hitobito_user->username, 'error');
-			Log::add('Error in updating user data: ' . $this->hitobito_user->username . '.', Log::WARNING, 'error');
-			$this->setMessage('Error in updating user data: ' . $this->hitobito_user->username, 'error');
-		}
+		$this->saveHitobitoUser($this->hitobito_user, true);
 	}
 
 	/**
