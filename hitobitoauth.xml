@@ -191,6 +191,10 @@
 				/>
 			</fieldset>
 			<fieldset name="design">
+        <field name="logout_checkbox_label" type="text"
+          label="PLG_SYSTEM_HITOBITOAUTH_LOGOUT_LABEL_LABEL"
+          description="PLG_SYSTEM_HITOBITOAUTH_LOGOUT_LABEL_DESC"
+					default="Logout from Hitobito" />
 				<field
 					name="title_button"
 					type="note"

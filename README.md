@@ -56,6 +56,42 @@ details. The temporary identity-link write permission is always reset. Disabling
 automatic updates still permits login without synchronizing groups. These checks
 run during login; they do not poll the provider or revalidate active sessions.
 
+## Optional Hitobito logout
+
+Allow both `openid` and `with_roles` in the Hitobito OAuth application's scopes.
+The plugin now requests both scopes: `with_roles` still supplies the profile and
+role mapping, while `openid` supplies the ID token required by Hitobito logout.
+Keep the existing Joomla site-root callback URL registered for this application.
+Users must complete a new OAuth login after installing this change; existing
+Joomla sessions and local-password logins do not have the required logout tokens.
+
+For these OAuth sessions, the plugin adds a checked checkbox next to the submit
+button of the frontend `com_users` logout form and standard `mod_login` logout
+forms. Change its text under the plugin's **Design > Logout checkbox text** setting;
+an empty setting uses the translated default, "Logout from Hitobito" in English.
+No Joomla core/template edits or JavaScript are required. Direct logout links and
+forms without this checkbox retain their existing local-only logout behavior.
+
+An unchecked box performs only the normal Joomla logout. A checked, CSRF-valid
+POST captures the session-bound credentials before Joomla destroys its session.
+Only after Joomla reports successful logout does the plugin refresh the ID token,
+using a 15-second request with redirects disabled. The browser is then redirected
+to the configured Hitobito instance's `/oidc/logout` with the fresh `id_token_hint`.
+The refresh token remains server-side. The provider returns through the registered
+callback; an expiring, single-use guest-session state restores Joomla's original
+internal logout destination. Other Joomla logout plugins still run.
+
+Hitobito requires a valid ID token and may reject expired tokens, which is why a
+fresh token is obtained only when logging out, without background polling. If
+refresh fails or no usable ID token is returned, Joomla logout remains complete
+and a warning asks the user to log out of Hitobito directly. Provider downtime,
+expired/revoked refresh tokens, and browser connectivity can prevent provider
+logout. No provider-success message is inferred from a redirect alone.
+
+The upstream [Hitobito logout controller](https://github.com/hitobito/hitobito/blob/master/app/controllers/doorkeeper/hitobito/oidc_sessions_controller.rb)
+also clears its remembered login and removes active tokens for this user and OAuth
+application. Backend logout behavior is unchanged.
+
 ## Security regression checks
 
 Run the isolated checks with PHP compatible with your Joomla installation:
@@ -68,6 +104,7 @@ The checks use Joomla's actual event/form libraries with in-memory application a
 HTTP doubles. They do not start Joomla, access its database, or contact a provider.
 They cover state/session binding, expiry, replay, PKCE parameters, failed exchanges,
 callback context, frontend identity protection, backend editing, profile validation,
-request timeouts, and full callback behavior when account saves fail or throw. An actual
+request timeouts, full callback behavior when account saves fail or throw, logout
+form rendering, opt-out/CSRF protection, refresh failures, and safe logout returns. An actual
 provider login and the administrator credential-check popup still require a
 browser integration check.

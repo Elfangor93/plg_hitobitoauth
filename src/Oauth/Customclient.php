@@ -104,63 +104,7 @@ class Customclient extends OAuth2Client
 				'code_verifier' => $transaction['verifier'],
 			];
 
-			$response = $this->http->post($this->getOption('tokenurl'), $data, ['Accept' => 'application/json'], self::REQUEST_TIMEOUT);
-
-			if($response->getStatusCode() < 200 || $response->getStatusCode() >= 300)
-			{
-				throw new UnexpectedResponseException(
-					$response,
-					sprintf(
-						'Error code %s received requesting access token.',
-						$response->getStatusCode()
-					)
-				);
-			}
-
-			if(array_filter($response->getHeader('Content-Type'), fn($v) => stripos($v, "application/json") !== false))
-			{
-				$token = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
-			}
-			else
-			{
-				parse_str((string) $response->getBody(), $token);
-			}
-
-			if (!is_array($token) || array_key_exists('error', $token)
-				|| !is_string($token['access_token'] ?? null) || $token['access_token'] === ''
-				|| preg_match('/[^\x21-\x7e]/', $token['access_token'])
-				|| !is_string($token['token_type'] ?? null) || strcasecmp($token['token_type'], 'Bearer') !== 0)
-			{
-				throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED');
-			}
-
-			// Normalize the legacy expiry alias before validating its type.
-			if (!array_key_exists('expires_in', $token) && array_key_exists('expires', $token))
-			{
-				$token['expires_in'] = $token['expires'];
-				unset($token['expires']);
-			}
-
-			if (array_key_exists('expires_in', $token))
-			{
-				$expires = $token['expires_in'];
-				if ((!is_int($expires) && !(is_string($expires) && ctype_digit($expires)))
-					|| filter_var($expires, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)
-				{
-					throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED');
-				}
-				$token['expires_in'] = (int) $expires;
-			}
-
-			$token['created'] = time();
-			$this->setToken($token);
-			if (!$this->isAuthenticated())
-			{
-				$this->setToken([]);
-				throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED');
-			}
-
-			return $token;
+			return $this->requestToken($data);
 		}
 
 		if($this->getOption('sendheaders'))
@@ -176,6 +120,85 @@ class Customclient extends OAuth2Client
 		}
 
 		return false;
+	}
+
+	/** Refresh only when provider logout is requested, since Hitobito rejects expired ID tokens. */
+	public function refreshForLogout(string $refreshToken): array
+	{
+		$token = $this->requestToken([
+			'grant_type' => 'refresh_token',
+			'refresh_token' => $refreshToken,
+			'client_id' => $this->getOption('clientid'),
+			'client_secret' => $this->getOption('clientsecret'),
+		]);
+		if (!is_string($token['id_token'] ?? null) || $token['id_token'] === ''
+			|| preg_match('/[^\x21-\x7e]/', $token['id_token']))
+		{
+			throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_PROVIDER_LOGOUT_FAILED');
+		}
+		return $token;
+	}
+
+	/** Apply the same response validation and timeout to code and refresh exchanges. */
+	protected function requestToken(array $data): array
+	{
+		$response = $this->http->post($this->getOption('tokenurl'), $data, ['Accept' => 'application/json'], self::REQUEST_TIMEOUT);
+
+		if($response->getStatusCode() < 200 || $response->getStatusCode() >= 300)
+		{
+			throw new UnexpectedResponseException(
+				$response,
+				sprintf(
+					'Error code %s received requesting access token.',
+					$response->getStatusCode()
+				)
+			);
+		}
+
+		if(array_filter($response->getHeader('Content-Type'), fn($v) => stripos($v, "application/json") !== false))
+		{
+			$token = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+		}
+		else
+		{
+			parse_str((string) $response->getBody(), $token);
+		}
+
+		if (!is_array($token) || array_key_exists('error', $token)
+			|| !is_string($token['access_token'] ?? null) || $token['access_token'] === ''
+			|| preg_match('/[^\x21-\x7e]/', $token['access_token'])
+			|| !is_string($token['token_type'] ?? null) || strcasecmp($token['token_type'], 'Bearer') !== 0)
+		{
+			throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED');
+		}
+
+		// Normalize the legacy expiry alias before validating its type.
+		if (!array_key_exists('expires_in', $token) && array_key_exists('expires', $token))
+		{
+			$token['expires_in'] = $token['expires'];
+			unset($token['expires']);
+		}
+
+		if (array_key_exists('expires_in', $token))
+		{
+			$expires = $token['expires_in'];
+			if ((!is_int($expires) && !(is_string($expires) && ctype_digit($expires)))
+				|| filter_var($expires, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)
+			{
+				throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED');
+			}
+			$token['expires_in'] = (int) $expires;
+		}
+
+		$token['created'] = time();
+		$this->setToken($token);
+		if (!$this->isAuthenticated())
+		{
+			$this->setToken([]);
+			throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED');
+		}
+
+		return $token;
 	}
 
 	/** Fetch and validate the profile before any identity lookup or group synchronization. */

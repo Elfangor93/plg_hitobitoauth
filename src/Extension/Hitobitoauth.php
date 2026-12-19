@@ -17,6 +17,7 @@ use \Joomla\Event\DispatcherInterface;
 use \Joomla\Event\SubscriberInterface;
 use \Joomla\Event\Event;
 use \Joomla\CMS\Event\User\BeforeSaveEvent;
+use \Joomla\CMS\Session\Session;
 use \Joomla\Registry\Registry;
 use \Joomla\Plugin\System\Webauthn\PluginTraits\EventReturnAware;
 
@@ -125,6 +126,10 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 	/** Allow only this plugin's provisioning code to set frontend identity links. */
 	private bool $syncingHitobitoUser = false;
 
+	/** Request-local logout data survives destruction of the Joomla session. */
+	private ?array $pendingProviderLogout = null;
+	private ?string $providerLogoutRedirect = null;
+
 	/**
 	 * Error during login process
 	 *
@@ -198,6 +203,10 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 					'onContentPrepareForm'	=> 'onContentPrepareForm',
 					'onUserLoginButtons'    => 'onUserLoginButtons',
 					'onUserBeforeSave'      => 'onUserBeforeSave',
+					'onAfterRender'         => 'onAfterRender',
+					'onUserAfterLogout'     => 'onUserAfterLogout',
+					'onUserLogoutFailure'   => 'onUserLogoutFailure',
+					'onBeforeRespond'       => 'onBeforeRespond',
 			];
 	}
 
@@ -216,6 +225,9 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 		{
       return;
     }
+
+		if ($this->finishProviderLogout()) { return; }
+		$this->captureProviderLogout();
 
     // Successful authentication in frontend
  		if( $this->getApplication()->getUserState('hitobitauth.state', null) === true &&
@@ -316,6 +328,10 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 				{
 					$options = ['action' => 'core.login.' . ($this->getApplication()->isClient('site') ? 'site' : 'admin'), 'autoregister' => false];
 					$this->login($options, $response);
+					if ($this->login_success)
+					{
+						$this->rememberProviderLogout($oauth_client->getToken());
+					}
 				}
 
 				if(!$this->login_success)
@@ -351,7 +367,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 		$oauth_client = new OAuth2ClientCustom([], $http, $this->getApplication()->getInput(), $this->getApplication());
 		$oauth_client->setOption('sendheaders',true);
 		$oauth_client->setOption('client_id','token');
-		$oauth_client->setOption('scope',['with_roles']);
+		$oauth_client->setOption('scope',['openid', 'with_roles']);
 		$oauth_client->setOption('requestparams',['access_type'=>'offline']);
 		$oauth_client->setOption('clientid',$this->params->get('clientid',false));
 		$oauth_client->setOption('clientsecret',$this->params->get('clientsecret',false));
@@ -365,6 +381,239 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 	protected function redirectOAuthResult(bool $success): void
 	{
 		$this->getApplication()->redirect(Route::_('index.php?oauth=' . ($success ? 'success' : 'failure')));
+	}
+
+
+	/** Keep logout credentials in the session only, bound to this user and provider. */
+	protected function rememberProviderLogout(array $token): void
+	{
+		$credentials = null;
+		if (is_string($token['id_token'] ?? null) && $token['id_token'] !== ''
+			&& is_string($token['refresh_token'] ?? null) && $token['refresh_token'] !== '')
+		{
+			$credentials = [
+				'user_id' => (int) $this->hitobito_user->id,
+				'provider' => rtrim($this->params->get('clienthost', ''), '/'),
+				'client_id' => $this->params->get('clientid', ''),
+				'redirect_uri' => $this->oauth_client->getOption('redirecturi'),
+				'refresh_token' => $token['refresh_token'],
+				'id_token' => $token['id_token'],
+			];
+		}
+		$this->getApplication()->setUserState('hitobitauth.logout', $credentials);
+	}
+
+	protected function getProviderLogoutCredentials(): ?array
+	{
+		$app = $this->getApplication();
+		if (!$app->isClient('site') || !($identity = $app->getIdentity()) || $identity->guest)
+		{
+			return null;
+		}
+		$data = $app->getUserState('hitobitauth.logout');
+		if (!is_array($data) || ($data['user_id'] ?? 0) !== (int) $app->getIdentity()->id
+			|| ($data['provider'] ?? null) !== rtrim($this->params->get('clienthost', ''), '/')
+			|| ($data['client_id'] ?? null) !== $this->params->get('clientid', '')
+			|| !is_string($data['refresh_token'] ?? null) || $data['refresh_token'] === '')
+		{
+			return null;
+		}
+		return $data;
+	}
+
+	/** Let Joomla validate and perform its normal logout; capture only an explicit, CSRF-checked choice. */
+	protected function isProviderLogoutRequested(): bool
+	{
+		$input = $this->getApplication()->getInput();
+		return $input->getCmd('option') === 'com_users' && $input->getCmd('task') === 'user.logout'
+			&& $input->getMethod() === 'POST' && $input->post->getInt('hitobito_logout', 0) === 1
+			&& Session::checkToken('request');
+	}
+
+	protected function captureProviderLogout(): void
+	{
+		$this->pendingProviderLogout = null;
+		$data = $this->getProviderLogoutCredentials();
+		if ($data !== null && $this->isProviderLogoutRequested())
+		{
+			$this->pendingProviderLogout = $data;
+		}
+	}
+
+	/** This event runs only after all Joomla logout handlers accepted the logout. */
+	public function onUserAfterLogout(Event $event): void
+	{
+		$data = $this->pendingProviderLogout;
+		$this->pendingProviderLogout = null;
+		if (!$this->getApplication()->isClient('site') || $data === null
+			|| (int) ($event->getArgument('subject', [])['id'] ?? 0) !== $data['user_id'])
+		{
+			return;
+		}
+
+		try
+		{
+			$provider = new Uri($data['provider']);
+			if (!$provider->getHost() || (string) $provider->getUser() !== '' || (string) $provider->getPass() !== ''
+				|| (string) $provider->getQuery() !== '' || (string) $provider->getFragment() !== ''
+				|| ($provider->getScheme() !== 'https' && !($provider->getScheme() === 'http'
+					&& in_array($provider->getHost(), ['localhost', '127.0.0.1', '[::1]'], true))))
+			{
+				throw new \RuntimeException('Invalid provider logout host.');
+			}
+			$token = $this->createOAuthClient()->refreshForLogout($data['refresh_token']);
+			$this->providerLogoutRedirect = $data['provider'] . '/oidc/logout?' . http_build_query([
+				'id_token_hint' => $token['id_token'],
+				'post_logout_redirect_uri' => $data['redirect_uri'],
+			], '', '&', PHP_QUERY_RFC3986);
+		}
+		catch (\Throwable $e)
+		{
+			$this->providerLogoutRedirect = null;
+			$this->getApplication()->enqueueMessage(Text::_('PLG_SYSTEM_HITOBITOAUTH_PROVIDER_LOGOUT_FAILED'), 'warning');
+		}
+	}
+
+	public function onUserLogoutFailure(Event $event): void
+	{
+		$this->pendingProviderLogout = null;
+		$this->providerLogoutRedirect = null;
+	}
+
+	/** Change the final redirect, after other logout events and Joomla controller work have completed. */
+	public function onBeforeRespond(Event $event): void
+	{
+		if ($this->providerLogoutRedirect === null || !$this->getApplication()->isClient('site'))
+		{
+			return;
+		}
+		$app = $this->getApplication();
+		foreach ($app->getHeaders() as $header)
+		{
+			if (strcasecmp($header['name'], 'Location') === 0 && $this->isLocalLogoutUrl($header['value']))
+			{
+				// The provider accepts only registered callback URLs. Restore Joomla's chosen
+				// destination after returning through that callback, using a fresh guest-session state.
+				$state = 'hitobito-logout.' . bin2hex(random_bytes(32));
+				$app->setUserState('hitobitauth.logout_return', [
+					'state' => $state, 'return' => $header['value'], 'expires' => time() + 600,
+				]);
+				$url = new Uri($this->providerLogoutRedirect);
+				$url->setVar('state', $state);
+				$app->setHeader('Location', $url->toString(), true);
+				$app->setHeader('Cache-Control', 'no-store', true);
+				$app->setHeader('Referrer-Policy', 'no-referrer', true);
+				$this->providerLogoutRedirect = null;
+				return;
+			}
+		}
+	}
+
+
+	/** Restore the normal Joomla logout destination after the provider returns. */
+	protected function finishProviderLogout(): bool
+	{
+		$app = $this->getApplication();
+		$state = $app->getInput()->get('state', null, 'raw');
+		if (!$app->isClient('site') || !is_string($state) || !str_starts_with($state, 'hitobito-logout.'))
+		{
+			return false;
+		}
+		$data = $app->getUserState('hitobitauth.logout_return');
+		if (!is_array($data) || !is_string($data['state'] ?? null) || !hash_equals($data['state'], $state))
+		{
+			return false;
+		}
+		$app->setUserState('hitobitauth.logout_return', null);
+		if (($data['expires'] ?? 0) <= time() || !is_string($data['return'] ?? null)
+			|| !$this->isLocalLogoutUrl($data['return']))
+		{
+			return false;
+		}
+		$app->redirect($data['return']);
+		return true;
+	}
+
+	/** Root-relative form actions also stay on this site; reject network-path URLs and backslashes. */
+	protected function isLocalLogoutUrl(string $url): bool
+	{
+		if (str_contains($url, chr(92)) || preg_match('/[\x00-\x20]/', $url) || str_starts_with($url, '//'))
+		{
+			return false;
+		}
+		$parts = parse_url($url);
+		if ($parts === false) { return false; }
+		if (!isset($parts['host'])) { return !isset($parts['scheme']); }
+		return Uri::isInternal($url);
+	}
+
+	public function onAfterRender(Event $event): void
+	{
+		$app = $this->getApplication();
+		if ($this->getProviderLogoutCredentials() === null || $app->getDocument()->getType() !== 'html')
+		{
+			return;
+		}
+		$app->setBody($this->addProviderLogoutCheckbox($app->getBody()));
+	}
+
+	/** Enhance rendered local logout forms, including the standard login module, without template overrides. */
+	protected function addProviderLogoutCheckbox(string $html): string
+	{
+		$label = trim($this->params->get('logout_checkbox_label', ''));
+		$label = $label !== '' ? $label : Text::_('PLG_SYSTEM_HITOBITOAUTH_LOGOUT_CHECKBOX');
+		return preg_replace_callback('~<form\b[^>]*>.*?</form\s*>~is', function ($match) use ($label) {
+			$previous = libxml_use_internal_errors(true);
+			try
+			{
+				$dom = new \DOMDocument('1.0', 'UTF-8');
+				$dom->loadHTML('<?xml encoding="UTF-8">' . $match[0], LIBXML_NONET | LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+				$form = $dom->getElementsByTagName('form')->item(0);
+				if (!$form || strtolower($form->getAttribute('method')) !== 'post'
+					|| !$this->isLocalLogoutUrl($form->getAttribute('action')))
+				{
+					return $match[0];
+				}
+				parse_str((new Uri(html_entity_decode($form->getAttribute('action'), ENT_QUOTES, 'UTF-8')))->getQuery(), $query);
+				foreach ($form->getElementsByTagName('input') as $input)
+				{
+					if ($input->getAttribute('name') === 'hitobito_logout') { return $match[0]; }
+					if (in_array($input->getAttribute('name'), ['option', 'task'], true))
+					{
+						$query[$input->getAttribute('name')] = $input->getAttribute('value');
+					}
+				}
+				if (($query['task'] ?? '') !== 'user.logout' || ($query['option'] ?? 'com_users') !== 'com_users')
+				{
+					return $match[0];
+				}
+				$button = null;
+				foreach ($form->getElementsByTagName('button') as $candidate)
+				{
+					if (in_array(strtolower($candidate->getAttribute('type')), ['', 'submit'], true)) { $button = $candidate; break; }
+				}
+				if ($button === null) { return $match[0]; }
+				$id = 'hitobito-logout-' . bin2hex(random_bytes(6));
+				$wrapper = $dom->createElement('span');
+				$wrapper->setAttribute('class', 'hitobito-logout-option form-check d-inline-flex align-items-center ms-3');
+				$checkbox = $dom->createElement('input');
+				foreach (['type' => 'checkbox', 'name' => 'hitobito_logout', 'value' => '1', 'id' => $id,
+					'checked' => 'checked', 'class' => 'form-check-input'] as $name => $value) { $checkbox->setAttribute($name, $value); }
+				$text = $dom->createElement('label');
+				$text->setAttribute('for', $id);
+				$text->setAttribute('class', 'form-check-label ms-2');
+				$text->appendChild($dom->createTextNode($label));
+				$wrapper->appendChild($checkbox);
+				$wrapper->appendChild($text);
+				$button->parentNode->insertBefore($wrapper, $button->nextSibling);
+				return $dom->saveHTML($form);
+			}
+			finally
+			{
+				libxml_clear_errors();
+				libxml_use_internal_errors($previous);
+			}
+		}, $html);
 	}
 
   /**
