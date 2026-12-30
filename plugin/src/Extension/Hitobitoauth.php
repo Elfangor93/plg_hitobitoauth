@@ -121,14 +121,33 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
    */
   protected $login_success = false;
 
-  /** True only after this request successfully validated an OAuth callback. */
+  /**
+   * True only after this request successfully validated an OAuth callback.
+   *
+   * @var    bool
+   * @since  2.2.0
+   */
   private bool $oauthValidated = false;
 
-  /** Allow only this plugin's provisioning code to set frontend identity links. */
+  /** Allow only this plugin's provisioning code to set frontend identity links.
+   *
+   * @var    bool
+   * @since  2.2.0
+   */
   private bool $syncingHitobitoUser = false;
 
-  /** Request-local logout data survives destruction of the Joomla session. */
-  private ?array $pendingProviderLogout   = null;
+  /** Request-local logout data survives destruction of the Joomla session.
+   *
+   * @var    array
+   * @since  2.2.0
+   */
+  private ?array $pendingProviderLogout = null;
+
+  /** Redirect-local logout data survives destruction of the Joomla session.
+   *
+   * @var    string
+   * @since  2.2.0
+   */
   private ?string $providerLogoutRedirect = null;
 
   /**
@@ -168,7 +187,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
         !$this->params->get('clientsecret', false) ||
         !$this->params->get('redirecturi', false) ||
         !$this->params->get('clienthost', false)
-      )
+    )
     {
       return false;
     }
@@ -220,13 +239,13 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     // This feature only applies in the site and administrator applications
     if( !$this->getApplication()->isClient('site') &&
         !$this->getApplication()->isClient('administrator')
-      )
+    )
     {
       return;
     }
 
     if($this->finishProviderLogout())
-    { 
+    {
       return;
     }
 
@@ -235,10 +254,9 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     // Successful authentication in frontend
     if( $this->getApplication()->getUserState('hitobitauth.state', null) === true &&
         $this->getApplication()->getUserState('hitobitauth.client', null) == 'site' &&
-       ( $this->getApplication()->getInput()->get('oauth', null) == 'success' ||
-         $this->getApplication()->getInput()->get('oauth', null) == 'failure'
-        )
-      )
+        ( $this->getApplication()->getInput()->get('oauth', null) == 'success' ||
+          $this->getApplication()->getInput()->get('oauth', null) == 'failure' )
+    )
     {
       $script  = 'localStorage.setItem("hitobito_oauth_refresh", "true");';
       $script .= 'window.close();';
@@ -399,7 +417,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
     if( \is_string($token['id_token'] ?? null) && $token['id_token'] !== '' &&
         \is_string($token['refresh_token'] ?? null) && $token['refresh_token'] !== ''
-      )
+    )
     {
       $credentials = [
         'user_id'       => (int) $this->hitobito_user->id,
@@ -428,7 +446,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
         ($data['provider'] ?? null) !== rtrim($this->params->get('clienthost', ''), '/') ||
         ($data['client_id'] ?? null) !== $this->params->get('clientid', '') ||
         !\is_string($data['refresh_token'] ?? null) || $data['refresh_token'] === ''
-      )
+    )
     {
       return null;
     }
@@ -465,7 +483,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
     if( !$this->getApplication()->isClient('site') || $data === null ||
         (int) ($event->getArgument('subject', [])['id'] ?? 0) !== $data['user_id']
-      )
+    )
     {
       return;
     }
@@ -478,7 +496,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
           (string) $provider->getQuery() !== '' || (string) $provider->getFragment() !== '' ||
           ($provider->getScheme() !== 'https' && !($provider->getScheme() === 'http' &&
           \in_array($provider->getHost(), ['localhost', '127.0.0.1', '[::1]'], true)))
-        )
+      )
       {
         throw new \RuntimeException('Invalid provider logout host.');
       }
@@ -518,7 +536,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
         // The provider accepts only registered callback URLs. Restore Joomla's chosen
         // destination after returning through that callback, using a fresh guest-session state.
         $state = 'hitobito-logout.' . bin2hex(random_bytes(32));
-        $app->setUserState('hitobitauth.logout_return', ['state' => $state, 'return' => $header['value'], 'expires' => time() + 600,]);
+        $app->setUserState('hitobitauth.logout_return', ['state' => $state, 'return' => $header['value'], 'expires' => time() + 600]);
         $url = new Uri($this->providerLogoutRedirect);
         $url->setVar('state', $state);
         $app->setHeader('Location', $url->toString(), true);
@@ -598,8 +616,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     $label = trim($this->params->get('logout_checkbox_label', ''));
     $label = $label !== '' ? $label : Text::_('PLG_SYSTEM_HITOBITOAUTH_LOGOUT_CHECKBOX');
 
-    return preg_replace_callback('~<form\b[^>]*>.*?</form\s*>~is', function ($match) use ($label) 
-    {
+    return preg_replace_callback('~<form\b[^>]*>.*?</form\s*>~is', function ($match) use ($label) {
       $previous = libxml_use_internal_errors(true);
       try
       {
@@ -609,7 +626,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
         if( !$form || strtolower($form->getAttribute('method')) !== 'post' ||
             !$this->isLocalLogoutUrl($form->getAttribute('action'))
-          )
+        )
         {
           return $match[0];
         }
@@ -619,7 +636,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
         foreach($form->getElementsByTagName('input') as $input)
         {
           if($input->getAttribute('name') === 'hitobito_logout')
-          { 
+          {
             return $match[0];
           }
 
@@ -638,26 +655,26 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
         foreach($form->getElementsByTagName('button') as $candidate)
         {
           if(\in_array(strtolower($candidate->getAttribute('type')), ['', 'submit'], true))
-          { 
+          {
             $button = $candidate;
             break;
           }
         }
 
         if($button === null)
-        { 
+        {
           return $match[0];
         }
 
-        $id       = 'hitobito-logout-' . bin2hex(random_bytes(6));
-        $wrapper  = $dom->createElement('div');
+        $id      = 'hitobito-logout-' . bin2hex(random_bytes(6));
+        $wrapper = $dom->createElement('div');
         $wrapper->setAttribute('class', 'hitobito-logout-option form-check d-flex align-items-center mb-3');
         $checkbox = $dom->createElement('input');
 
         foreach([
           'type'    => 'checkbox', 'name' => 'hitobito_logout', 'value' => '1', 'id' => $id,
           'checked' => 'checked', 'class' => 'form-check-input mb-2'] as $name => $value)
-        { 
+        {
           $checkbox->setAttribute($name, $value);
         }
 
@@ -695,7 +712,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     if($this->getApplication()->isClient('site'))
     {
       /** @var Joomla\CMS\WebAsset\WebAssetManager $wa */
-      $wa  = $this->getApplication()->getDocument()->getWebAssetManager();
+      $wa = $this->getApplication()->getDocument()->getWebAssetManager();
 
       // Add js and css
       $css = ':root { --hitobito_bgcolor: ' . $this->params->get('hitobito_bgcolor', '#99bf62') . '; --hitobito_color: ' . $this->params->get('hitobito_color', '#fff') . ';}';
@@ -704,7 +721,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       $wa->registerAndUseScript('hitobitoauth.script', 'plg_system_hitobitoauth/hitobitoauth.js');
 
       // Unique ID for this button (allows display of multiple modules on the page)
-      $randomId    = 'hitobito_btn-' . UserHelper::genRandomPassword(5);
+      $randomId = 'hitobito_btn-' . UserHelper::genRandomPassword(5);
 
       // Get button icon
       $default_img = Uri::root() . 'media/plg_system_hitobitoauth/images/hitobito_logo.png';
@@ -762,7 +779,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     // This feature only applies in the site and administrator applications
     if( !$this->getApplication()->isClient('site') &&
         !$this->getApplication()->isClient('administrator')
-      )
+    )
     {
       $this->setResult($event, true);
 
@@ -823,7 +840,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
       if( $this->hitobito_user === false ||
          ($this->params->get('grouprestriction', false) && !\in_array($this->params->get('hitobito_groupid', 0), $this->groups))
-        )
+      )
       {
         // authentication failed
         $response->status = Authentication::STATUS_FAILURE;
@@ -1273,7 +1290,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     $messages = $this->getApplication()->getUserState('hitobitauth.msg', []);
 
     // Add the message to user session
-    $msg_obj  = ['msg' => $msg, 'type' => $type];
+    $msg_obj = ['msg' => $msg, 'type' => $type];
     array_push($messages, $msg_obj);
 
     $this->getApplication()->setUserState('hitobitauth.msg', $messages);
