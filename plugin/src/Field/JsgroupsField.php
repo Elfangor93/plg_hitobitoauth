@@ -5,41 +5,42 @@
  *
  * @author      Manuel Häusler (Schlumpf)
  * @copyright   Copyright (C) tech.spuur.ch
- * @license     GNU General Public License version 2 or later; see LICENSE.txt
+ * @license     GNU General Public License version 2 or later
  */
+
 namespace Schlumpf\Plugin\System\Hitobitoauth\Field;
 
-defined('_JEXEC') or die();
+\defined('_JEXEC') || die();
 
-use \Joomla\CMS\Factory;
-use \Joomla\CMS\Form\FormField;
-use \Joomla\CMS\Language\Text;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Form\FormField;
+use Joomla\CMS\Language\Text;
 
 class JsgroupsField extends FormField
 {
-    /**
-	 * The form field type.
-	 *
-	 * @var    string
-	 * @since  1.7.0
-	 */
-	protected $type = 'Jsgroups';
+  /**
+   * The form field type.
+   *
+   * @var    string
+   * @since  1.7.0
+   */
+  protected $type = 'Jsgroups';
 
-    /**
-	 * Hide the label when rendering the form field.
-	 *
-	 * @var    boolean
-	 * @since  4.0.0
-	 */
-	protected $hiddenLabel = false;
+  /**
+   * Hide the label when rendering the form field.
+   *
+   * @var    boolean
+   * @since  4.0.0
+   */
+  protected $hiddenLabel = false;
 
-	/**
-	 * Hide the description when rendering the form field.
-	 *
-	 * @var    boolean
-	 * @since  4.0.0
-	 */
-	protected $hiddenDescription = false;
+  /**
+   * Hide the description when rendering the form field.
+   *
+   * @var    boolean
+   * @since  4.0.0
+   */
+  protected $hiddenDescription = false;
 
   protected function getLabel()
   {
@@ -49,8 +50,8 @@ class JsgroupsField extends FormField
     $css = '.form-horizontal .control-label {width: 300px;}';
     $wa->addInlineStyle($css);
 
-		return '<button class="btn btn-primary" onclick="getGroups(event)">'.Text::_($this->element['label']).'</button>';
-	}
+    return '<button class="btn btn-primary" onclick="getGroups(event)">' . Text::_($this->element['label']) . '</button>';
+  }
 
   /**
    * Method to get the user field input markup.
