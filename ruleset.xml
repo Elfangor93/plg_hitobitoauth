@@ -1,0 +1,86 @@
+<?xml version="1.0"?>
+<ruleset name="Hitobito Auth">
+  <description>PSR-12 rules and exceptions for Hitobito Auth.</description>
+  <autoload>vendor/autoload.php</autoload>
+
+  <exclude-pattern type="relative">^/docs/</exclude-pattern>
+  <exclude-pattern type="relative">^/joomla/</exclude-pattern>
+  <exclude-pattern type="relative">^/tools/</exclude-pattern>
+  <exclude-pattern>*/media/*</exclude-pattern>
+  <exclude-pattern>*/node_modules/*</exclude-pattern>
+
+  <rule ref="PSR12">
+    <!-- Disable automatic formatting of control structures -->
+    <exclude name="Squiz.ControlStructures.ControlSignature"/>
+    <exclude name="PEAR.ControlStructures.ControlSignature"/>
+    <exclude name="PSR12.ControlStructures.ControlStructureSpacing"/>
+    <exclude name="Generic.ControlStructures.InlineControlStructure"/>
+    <exclude name="Squiz.ControlStructures.InlineIfDeclaration"/>
+    <!-- Disable built-in PSR12 header -->
+    <exclude name="PSR12.Files.FileHeader"/>
+    <!-- Disable indentation (handled by PHP-CS-Fixer) -->
+    <exclude name="Generic.WhiteSpace.ScopeIndent"/>
+    <exclude name="PSR2.Methods.FunctionCallSignature"/>
+    <exclude name="Generic.WhiteSpace.DisallowTabIndent"/>
+    <!-- Disable built-in PSR12 naming and visibility -->
+    <exclude name="PSR2.Classes.PropertyDeclaration.Underscore"/>
+    <exclude name="Squiz.Scope.MethodScope"/>
+    <exclude name="PSR2.Methods.MethodDeclaration.Underscore"/>
+    <exclude name="PSR1.Methods.CamelCapsMethodName"/>
+    <exclude name="Squiz.NamingConventions.ValidFunctionName"/>
+    <exclude name="PSR12.Properties.ConstantVisibility"/>
+    <!-- Allow comments after closing brace -->
+    <exclude name="Squiz.WhiteSpace.ScopeClosingBrace.ContentAfterBrace"/>
+  </rule>
+
+  <!-- clean imports -->
+  <rule ref="SlevomatCodingStandard.Namespaces.AlphabeticallySortedUses"/>
+
+  <!-- arrays & commas -->
+  <rule ref="Squiz.Arrays.ArrayBracketSpacing"/>
+  <rule ref="SlevomatCodingStandard.Arrays.TrailingArrayComma"/>
+
+  <!-- operators/alignment -->
+  <rule ref="Generic.Formatting.MultipleStatementAlignment">
+    <properties>
+      <property name="maxPadding" value="50"/>
+    </properties>
+  </rule>
+
+  <!-- Must be outside the PSR12 rule -->
+  <rule ref="Generic.WhiteSpace.ScopeIndent">
+    <properties>
+      <property name="indent" value="2"/>
+      <property name="exact" value="true"/>
+      <property name="tabIndent" value="false"/>
+    </properties>
+  </rule>
+
+  <!-- Must configure the actual PSR2 sniff used by PSR12 -->
+  <rule ref="PSR2.Methods.FunctionCallSignature">
+    <properties>
+      <property name="indent" value="2"/>
+      <property name="allowMultipleArguments" value="false"/>
+    </properties>
+  </rule>
+
+  <!-- calls and declarations spacing -->
+  <rule ref="Squiz.Functions.FunctionDeclarationArgumentSpacing"/>
+
+  <!-- apply JoomGallery specific sniffs -->
+  <rule ref="JG.Arrays.MultilineArrayFirstElementNewline"/>
+  <rule ref="JG.Commenting.FileHeader">
+    <properties>
+      <property name="headerFile" value="./header.txt"/>
+    </properties>
+  </rule>
+  <rule ref="JG.ControlStructures.ControlSignature"/>
+
+  <!-- temporary extend the line length -->
+  <rule ref="Generic.Files.LineLength">
+    <properties>
+      <property name="lineLimit" value="900"/>
+      <property name="absoluteLineLimit" value="900"/>
+    </properties>
+  </rule>
+</ruleset>
