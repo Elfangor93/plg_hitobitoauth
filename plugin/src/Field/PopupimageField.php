@@ -66,7 +66,6 @@ class PopupimageField extends FormField
 
     /** @var Joomla\CMS\WebAsset\WebAssetManager $wa */
     $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
-
     $wa->registerAndUseScript('hitobitoauth.script', 'plg_system_hitobitoauth/hitobitoauth.js');
 
     $path = Uri::root() . 'media/plg_system_hitobitoauth/images/' . $this->element['value'];

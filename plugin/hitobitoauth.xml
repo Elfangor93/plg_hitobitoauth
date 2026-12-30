@@ -33,113 +33,95 @@
         <field
 					name="title_donate"
 					type="note"
-					label="PLG_SYSTEM_HITOBITOAUTH_DONATE_TITLE"
-				/>
+					label="PLG_SYSTEM_HITOBITOAUTH_DONATE_TITLE" />
         <field
 					name="text_donate"
 					type="note"
-					description="PLG_SYSTEM_HITOBITOAUTH_DONATE_TEXT"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_DONATE_TEXT" />
       </fieldset>
 			<fieldset name="oauth" >
 				<field
 					name="title_api"
 					type="note"
-					label="PLG_SYSTEM_HITOBITOAUTH_APITITLE_LABEL"
-				/>
+					label="PLG_SYSTEM_HITOBITOAUTH_APITITLE_LABEL" />
 				<field
 					type="hosturl"
 					name="redirecturi"
 					label="PLG_SYSTEM_HITOBITOAUTH_REDIRECTURI_LABEL"
 					description="PLG_SYSTEM_HITOBITOAUTH_REDIRECTURI_DESC"
-					readonly="true"
-				/>
+					readonly="true" />
 				<field
 					type="text"
 					name="clientid"
 					label="PLG_SYSTEM_HITOBITOAUTH_CLIENTID_LABEL"
 					description="PLG_SYSTEM_HITOBITOAUTH_CLIENTID_DESC"
-					required="true"
-				/>
+					required="true" />
 				<field
 					type="text"
 					name="clientsecret"
 					label="PLG_SYSTEM_HITOBITOAUTH_CLIENTSECRET_LABEL"
 					description="PLG_SYSTEM_HITOBITOAUTH_CLIENTSECRET_DESC"
-					required="true"
-				/>
+					required="true" />
 				<field
 					type="text"
 					name="clienthost"
 					label="PLG_SYSTEM_HITOBITOAUTH_CLIENTHOST_LABEL"
 					description="PLG_SYSTEM_HITOBITOAUTH_CLIENTHOST_DESC"
 					hint="http://example.org"
-					required="true"
-				/>
+					required="true" />
 				<field
 					name="btn-test"
 					type="jscheckcredits"
-					label="PLG_SYSTEM_HITOBITOAUTH_APICRED_BTN"
-				/>
+					label="PLG_SYSTEM_HITOBITOAUTH_APICRED_BTN" />
 				<field
 					name="note_api"
 					type="note"
 					label="PLG_SYSTEM_HITOBITOAUTH_APINOTE_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_APINOTE_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_APINOTE_DESC" />
 				<field
 					name="oauth_img"
 					type="popupimage"
           label="PLG_SYSTEM_HITOBITOAUTH_EXAMPLE_IMAGE_OAUTH"
-          value="oauth_application_edit.jpg"					
-				/>
+          value="oauth_application_edit.jpg" />
 			</fieldset>
 			<fieldset name="mapping">
 				<field
 					name="title_apitoken"
 					type="note"
-					label="PLG_SYSTEM_HITOBITOAUTH_APITOKEN_LABEL"
-				/>
+					label="PLG_SYSTEM_HITOBITOAUTH_APITOKEN_LABEL" />
 				<field
 					type="text"
 					name="hitobito_groupid"
 					label="PLG_SYSTEM_HITOBITOAUTH_HITOBITOGROUPID_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOGROUPID_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOGROUPID_DESC" />
 				<field
 					type="text"
 					name="hitobito_grouptoken"
 					label="PLG_SYSTEM_HITOBITOAUTH_HITOBITOGROUPTOKEN_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOGROUPTOKEN_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOGROUPTOKEN_DESC" />
 				<field
 					name="btn_mapping"
 					type="jsgroups"
-					label="PLG_SYSTEM_HITOBITOAUTH_MAPPINGBUTTON_LABEL"
-				/>
+					label="PLG_SYSTEM_HITOBITOAUTH_MAPPINGBUTTON_LABEL" />
 				<field
 					name="note_groupid"
 					type="note"
 					label="PLG_SYSTEM_HITOBITOAUTH_GROUPIDNOTE_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_GROUPIDNOTE_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_GROUPIDNOTE_DESC" />
 				<field
 					name="note_apitoken"
 					type="note"
 					label="PLG_SYSTEM_HITOBITOAUTH_APITOKENNOTE_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_APITOKENNOTE_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_APITOKENNOTE_DESC" />
 				<field
 					name="apitoken_img"
 					type="popupimage"
 					label="PLG_SYSTEM_HITOBITOAUTH_EXAMPLE_IMAGE_API"
-          value="usergroup_api_token_edit.jpg"
-				/>
+          value="usergroup_api_token_edit.jpg" />
 				<field
 					name="title_userdata"
 					type="note"
-					label="PLG_SYSTEM_HITOBITOAUTH_USERDATA_LABEL"
-				/>
+					label="PLG_SYSTEM_HITOBITOAUTH_USERDATA_LABEL" />
 				<field
 					name="registrationallowed"
 					type="radio"
@@ -166,20 +148,17 @@
 					type="text"					
 					label="PLG_SYSTEM_HITOBITOAUTH_HITOBITOGROUPID_ALLOWED_LABEL"
 					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOGROUPID_ALLOWED_DESC"
-					showon="registrationallowed:1"
-				/>
+					showon="registrationallowed:1" />
 				<field
 					name="title_mapping"
 					type="note"
-					label="PLG_SYSTEM_HITOBITOAUTH_MAPPINGTITLE_LABEL"
-				/>
+					label="PLG_SYSTEM_HITOBITOAUTH_MAPPINGTITLE_LABEL" />
 				<field
 					name="cms_group_default"
 					type="usergrouplist"
 					default="9"
 					label="PLG_SYSTEM_HITOBITOAUTH_DEFAULT_GROUP_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_DEFAULT_GROUP_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_DEFAULT_GROUP_DESC" />
 				<field
 					name="groupmapping"
 					type="subform"
@@ -187,8 +166,7 @@
 					formsource="plugins/system/hitobitoauth/forms/subform_mapping.xml"
 					multiple="true"
 					label="PLG_SYSTEM_HITOBITOAUTH_GROUPMAPPING_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_GROUPMAPPING_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_GROUPMAPPING_DESC" />
 			</fieldset>
 			<fieldset name="design">
         <field name="logout_checkbox_label" type="text"
@@ -197,37 +175,32 @@
 				<field
 					name="title_button"
 					type="note"
-					label="PLG_SYSTEM_HITOBITOAUTH_BUTTONTITLE_LABEL"
-				/>
+					label="PLG_SYSTEM_HITOBITOAUTH_BUTTONTITLE_LABEL" />
 				<field
 					type="media"
 					name="hitobito_logo"
 					label="PLG_SYSTEM_HITOBITOAUTH_HITOBITOLOGO_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOLOGO_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOLOGO_DESC" />
 				<field
 					type="text"
 					name="hitobito_name"
 					label="PLG_SYSTEM_HITOBITOAUTH_HITOBITONAME_LABEL"
 					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITONAME_DESC"
-					default="Hitobito"
-				/>
+					default="Hitobito" />
 				<field
 					type="color"
 					name="hitobito_bgcolor"
 					default="#99bf62"
 					format="rgba"
 					label="PLG_SYSTEM_HITOBITOAUTH_HITOBITOBGCOLOR_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOBGCOLOR_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOBGCOLOR_DESC" />
 				<field
 					type="color"
 					name="hitobito_color"
 					default="#fff"
 					format="rgba"
 					label="PLG_SYSTEM_HITOBITOAUTH_HITOBITOCOLOR_LABEL"
-					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOCOLOR_DESC"
-				/>
+					description="PLG_SYSTEM_HITOBITOAUTH_HITOBITOCOLOR_DESC" />
 			</fieldset>
 		</fields>
 	</config>

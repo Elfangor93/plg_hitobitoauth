@@ -6,8 +6,7 @@
              type="text"
              description="PLG_SYSTEM_HITOBITOAUTH_FORM_HITID_DESC"
              label="PLG_SYSTEM_HITOBITOAUTH_FORM_HITID_LABEL"
-             filter="integer"
-			/>
+             filter="integer" />
 		</fieldset>
 	</fields>
 </form>

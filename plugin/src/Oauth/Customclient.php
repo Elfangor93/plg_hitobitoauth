@@ -11,7 +11,6 @@
 namespace Schlumpf\Plugin\System\Hitobitoauth\Oauth;
 
 use Joomla\Application\WebApplicationInterface;
-
 use Joomla\Http\Exception\UnexpectedResponseException;
 use Joomla\OAuth2\Client as OAuth2Client;
 
@@ -79,17 +78,17 @@ class Customclient extends OAuth2Client
 
       $this->application->setUserState('hitobitauth.client', $client);
       $this->application->setUserState('hitobitauth.transaction', [
-        'state' => $state,
-        'verifier' => $verifier,
-        'expires' => time() + 600,
+        'state'        => $state,
+        'verifier'     => $verifier,
+        'expires'      => time() + 600,
         'redirect_uri' => $this->getOption('redirecturi'),
-        'client_id' => $this->getOption('clientid'),
-        'token_url' => $this->getOption('tokenurl'),
-        'client' => $client,
+        'client_id'    => $this->getOption('clientid'),
+        'token_url'    => $this->getOption('tokenurl'),
+        'client'       => $client,
       ]);
       $this->setOption('requestparams', array_merge($this->getOption('requestparams', []), [
-        'state' => $state,
-        'code_challenge' => $challenge,
+        'state'                 => $state,
+        'code_challenge'        => $challenge,
         'code_challenge_method' => 'S256',
       ]));
     }
@@ -127,9 +126,9 @@ class Customclient extends OAuth2Client
   public function refreshForLogout(string $refreshToken): array
   {
     $token = $this->requestToken([
-      'grant_type' => 'refresh_token',
+      'grant_type'    => 'refresh_token',
       'refresh_token' => $refreshToken,
-      'client_id' => $this->getOption('clientid'),
+      'client_id'     => $this->getOption('clientid'),
       'client_secret' => $this->getOption('clientsecret'),
     ]);
 
