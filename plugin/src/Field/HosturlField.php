@@ -33,10 +33,9 @@ class HosturlField extends UrlField
   protected $type = 'Hosturl';
 
   /**
-   * Method to get the field input markup.
+   * Render the callback URL field and trim its trailing line ending.
    *
-   * @return  string  The field input markup.
-   *
+   * @return string The rendered field markup.
    * @since   3.1.2 (CMS)
    */
   protected function getInput()
@@ -46,14 +45,14 @@ class HosturlField extends UrlField
   }
 
   /**
-   * Method to get the data to be passed to the layout for rendering.
+   * Supply Joomla's site root as the callback URL and configure the input attributes.
    *
-   * @return  array
-   *
+   * @return array<string, mixed> The data passed to the field layout.
    * @since 3.7
    */
   protected function getLayoutData()
   {
+    // Start with the standard Joomla URL layout data.
     $data = parent::getLayoutData();
 
     $data['value'] = Uri::root();

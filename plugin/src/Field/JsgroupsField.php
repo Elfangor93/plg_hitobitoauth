@@ -42,11 +42,17 @@ class JsgroupsField extends FormField
    */
   protected $hiddenDescription = false;
 
+  /**
+   * Style the field label and render the button that fetches available groups.
+   *
+   * @return string The group lookup button markup.
+   */
   protected function getLabel()
   {
     /** @var Joomla\CMS\WebAsset\WebAssetManager $wa */
     $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
 
+    // Widen the label column for the group lookup button.
     $css = '.form-horizontal .control-label {width: 300px;}';
     $wa->addInlineStyle($css);
 
@@ -54,10 +60,9 @@ class JsgroupsField extends FormField
   }
 
   /**
-   * Method to get the user field input markup.
+   * Load translations and the script used for the group lookup.
    *
-   * @return  string  The field input markup.
-   *
+   * @return string An empty string because the button is rendered as the label.
    * @since   1.6
    */
   protected function getInput()
@@ -72,6 +77,7 @@ class JsgroupsField extends FormField
     /** @var Joomla\CMS\WebAsset\WebAssetManager $wa */
     $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
 
+    // Load the group lookup script.
     $wa->registerAndUseScript('hitobitoauth.script', 'plg_system_hitobitoauth/hitobitoauth.js');
 
     return '';

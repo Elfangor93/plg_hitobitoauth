@@ -172,17 +172,16 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   ];
 
   /**
-   * Constructor.
+   * Initialize the plugin and check its OAuth configuration.
    *
-   * @param   DispatcherInterface   $subject   The object to observe -- event dispatcher.
-   * @param   array                 $config    An optional associative array of configuration settings.
-   *
-   * @return  void
+   * @param DispatcherInterface $subject The Joomla event dispatcher.
+   * @param array<string, mixed> $config The plugin configuration.
    */
   public function __construct(&$subject, array $config = [])
   {
     parent::__construct($subject, $config);
 
+    // Stop initialization when OAuth settings are incomplete.
     if( !$this->params->get('clientid', false) ||
         !$this->params->get('clientsecret', false) ||
         !$this->params->get('redirecturi', false) ||
@@ -194,28 +193,31 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   * Returns an array of events this subscriber will listen to.
+   * List the events handled in the site and administrator applications.
    *
-   * @return  array
-   *
+   * @return array<string, string> Event names mapped to handler names.
    * @since   1.0.0
    */
   public static function getSubscribedEvents(): array
   {
+    // Find the active Joomla application.
     try
     {
       $app = Factory::getApplication();
     }
+    // Skip registration when no application is available.
     catch (\Exception $e)
     {
       return [];
     }
 
+    // Limit these handlers to web applications.
     if(!$app->isClient('site') && !$app->isClient('administrator'))
     {
       return [];
     }
 
+    // Map Joomla events to their handlers.
     return [
       'onAfterRoute'          => 'onAfterRoute',
       'onContentPrepareForm'  => 'onContentPrepareForm',
@@ -229,10 +231,9 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   * Method to authenticate a user via OAuth and
-   * fetch the user info from hitobito
+   * Route Hitobito login, credential checks, and provider logout callbacks.
    *
-   * @return  void
+   * @return void
    */
   public function onAfterRoute()
   {
@@ -244,14 +245,16 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       return;
     }
 
+    // Stop routing once a provider logout return is handled.
     if($this->finishProviderLogout())
     {
       return;
     }
 
+    // Capture any logout opt-in before Joomla clears the session.
     $this->captureProviderLogout();
 
-    // Successful authentication in frontend
+    // Refresh the opener and close the frontend popup.
     if( $this->getApplication()->getUserState('hitobitauth.state', null) === true &&
         $this->getApplication()->getUserState('hitobitauth.client', null) == 'site' &&
         ( $this->getApplication()->getInput()->get('oauth', null) == 'success' ||
@@ -269,7 +272,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       return;
     }
 
-    // Successful authentication in backend
+    // Show the successful administrator credential check.
     if($this->getApplication()->getUserState('hitobitauth.state', null) === true &&
        $this->getApplication()->getUserState('hitobitauth.client', null) == 'administrator' &&
        $this->getApplication()->getInput()->get('oauth', null) == 'success')
@@ -287,15 +290,18 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     $isCallback  = (\is_string($state) && (str_starts_with($state, 'hitobito.') || $state === 'oauth')) ||
                    ($hasResponse && $this->getApplication()->getUserState('hitobitauth.transaction') !== null);
 
+    // Handle Hitobito initiation and callbacks.
     if(($input->get('task') === 'oauth' && $input->get('app') === 'hitobito') || $isCallback)
     {
       $this->getApplication()->setUserState('hitobitauth.state', true);
 
+      // Start authorization or exchange the callback code.
       try
       {
         $oauth_client = $this->createOAuthClient();
         $oauth_client->authenticate();
       }
+      // Show a safe OAuth failure message.
       catch(\Throwable $e)
       {
         $key = $e->getMessage() === 'PLG_SYSTEM_HITOBITOAUTH_OAUTH_INVALID_STATE' ? 'PLG_SYSTEM_HITOBITOAUTH_OAUTH_INVALID_STATE' : 'PLG_SYSTEM_HITOBITOAUTH_OAUTH_FAILED';
@@ -311,16 +317,20 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
         return;
       }
 
+      // Record the validated client and token.
       $this->oauthValidated = true;
       $this->token          = $oauth_client->getToken()['access_token'];
       $this->oauth_client   = $oauth_client;
 
+      // Continue with a usable access token.
       if($oauth_client->isAuthenticated())
       {
+        // Retrieve the profile and prepare the account.
         try
         {
           $profile = $oauth_client->getProfile($this->params->get('clienthost', 'https://demo.hitobito.com') . '/oauth/profile');
 
+          // Finish the administrator credential check.
           if($this->getApplication()->getUserState('hitobitauth.client', null) === 'administrator')
           {
             // The credential check also requires a usable profile, not just a token.
@@ -331,6 +341,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
           $response = $this->prepareUser($profile);
         }
+        // Clear partial authentication state on failure.
         catch (\Throwable $e)
         {
           $this->error          = true;
@@ -349,11 +360,13 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
           return;
         }
 
+        // Start Joomla login for the prepared account.
         if($response->status === Authentication::STATUS_SUCCESS && $this->hitobito_user instanceof User && !$this->error)
         {
           $options = ['action' => 'core.login.' . ($this->getApplication()->isClient('site') ? 'site' : 'admin'), 'autoregister' => false];
           $this->login($options, $response);
 
+          // Save provider logout credentials after login.
           if($this->login_success)
           {
             $this->rememberProviderLogout($oauth_client->getToken());
@@ -365,6 +378,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
           // Login failed
           $this->redirectOAuthResult(false);
         }
+        // Signal success to the popup.
         else
         {
           $this->redirectOAuthResult(true);
@@ -377,6 +391,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     {
       $this->printMessages();
 
+      // Clear the popup session state after completion.
       if($this->getApplication()->getUserState('hitobitauth.state', null) === false)
       {
         // End OAuth authetication process
@@ -385,11 +400,17 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     }
   }
 
-  /** Build both provider requests with redirects disabled to protect credentials. */
+  /**
+   * Configure a Hitobito OAuth client with HTTP redirects disabled.
+   *
+   * @return OAuth2ClientCustom The configured provider client.
+   */
   protected function createOAuthClient(): OAuth2ClientCustom
   {
+    // Disable redirects on provider HTTP requests.
     $http = (new HttpFactory())->getHttp(['follow_location' => false]);
 
+    // Apply the grant, scope, and endpoint settings.
     $oauth_client = new OAuth2ClientCustom([], $http, $this->getApplication()->getInput(), $this->getApplication());
     $oauth_client->setOption('sendheaders', true);
     $oauth_client->setOption('client_id', 'token');
@@ -404,17 +425,28 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     return $oauth_client;
   }
 
-  /** Finish the popup flow using a local Joomla URL. */
+  /**
+   * Redirect the popup to the local Joomla result page.
+   *
+   * @param bool $success Whether the OAuth operation succeeded.
+   * @return void
+   */
   protected function redirectOAuthResult(bool $success): void
   {
     $this->getApplication()->redirect(Route::_('index.php?oauth=' . ($success ? 'success' : 'failure')));
   }
 
-  /** Keep logout credentials in the session only, bound to this user and provider. */
+  /**
+   * Store provider logout credentials for the authenticated user and client.
+   *
+   * @param array<string, mixed> $token The token response from Hitobito.
+   * @return void
+   */
   protected function rememberProviderLogout(array $token): void
   {
     $credentials = null;
 
+    // Save credentials only when both logout tokens are available.
     if( \is_string($token['id_token'] ?? null) && $token['id_token'] !== '' &&
         \is_string($token['refresh_token'] ?? null) && $token['refresh_token'] !== ''
     )
@@ -432,16 +464,23 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     $this->getApplication()->setUserState('hitobitauth.logout', $credentials);
   }
 
+  /**
+   * Read the logout credentials for the current frontend identity.
+   *
+   * @return array<string, mixed>|null Matching credentials or null when unavailable.
+   */
   protected function getProviderLogoutCredentials(): ?array
   {
     $app = $this->getApplication();
 
+    // Require an authenticated frontend identity.
     if(!$app->isClient('site') || !($identity = $app->getIdentity()) || $identity->guest)
     {
       return null;
     }
     $data = $app->getUserState('hitobitauth.logout');
 
+    // Check that the credentials still match this user and provider.
     if( !\is_array($data) || ($data['user_id'] ?? 0) !== (int) $app->getIdentity()->id ||
         ($data['provider'] ?? null) !== rtrim($this->params->get('clienthost', ''), '/') ||
         ($data['client_id'] ?? null) !== $this->params->get('clientid', '') ||
@@ -454,7 +493,11 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     return $data;
   }
 
-  /** Let Joomla validate and perform its normal logout; capture only an explicit, CSRF-checked choice. */
+  /**
+   * Check for an explicit provider logout choice in a valid Joomla logout POST.
+   *
+   * @return bool Whether the request opted in and passed the CSRF check.
+   */
   protected function isProviderLogoutRequested(): bool
   {
     $input = $this->getApplication()->getInput();
@@ -464,23 +507,35 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       && Session::checkToken('request');
   }
 
+  /**
+   * Capture the provider credentials before Joomla clears the session.
+   *
+   * @return void
+   */
   protected function captureProviderLogout(): void
   {
     $this->pendingProviderLogout = null;
     $data                        = $this->getProviderLogoutCredentials();
 
+    // Retain credentials for a validated logout request.
     if($data !== null && $this->isProviderLogoutRequested())
     {
       $this->pendingProviderLogout = $data;
     }
   }
 
-  /** This event runs only after all Joomla logout handlers accepted the logout. */
+  /**
+   * Prepare a provider redirect after Joomla successfully logs the user out.
+   *
+   * @param Event $event The logout event containing the logged-out user.
+   * @return void
+   */
   public function onUserAfterLogout(Event $event): void
   {
     $data                        = $this->pendingProviderLogout;
     $this->pendingProviderLogout = null;
 
+    // Match the logout event to the captured request.
     if( !$this->getApplication()->isClient('site') || $data === null ||
         (int) ($event->getArgument('subject', [])['id'] ?? 0) !== $data['user_id']
     )
@@ -488,10 +543,12 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       return;
     }
 
+    // Refresh the token and prepare the provider redirect.
     try
     {
       $provider = new Uri($data['provider']);
 
+      // Reject malformed or unsupported provider URLs.
       if( !$provider->getHost() || (string) $provider->getUser() !== '' || (string) $provider->getPass() !== '' ||
           (string) $provider->getQuery() !== '' || (string) $provider->getFragment() !== '' ||
           ($provider->getScheme() !== 'https' && !($provider->getScheme() === 'http' &&
@@ -507,6 +564,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
         'post_logout_redirect_uri' => $data['redirect_uri'],
       ], '', '&', PHP_QUERY_RFC3986);
     }
+    // Report provider logout failure after local logout.
     catch (\Throwable $e)
     {
       $this->providerLogoutRedirect = null;
@@ -514,23 +572,37 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     }
   }
 
+  /**
+   * Clear pending provider logout state after a Joomla logout failure.
+   *
+   * @param Event $event The Joomla logout failure event.
+   * @return void
+   */
   public function onUserLogoutFailure(Event $event): void
   {
     $this->pendingProviderLogout  = null;
     $this->providerLogoutRedirect = null;
   }
 
-  /** Change the final redirect, after other logout events and Joomla controller work have completed. */
+  /**
+   * Replace Joomla's local logout redirect with the Hitobito logout redirect.
+   *
+   * @param Event $event The Joomla response event.
+   * @return void
+   */
   public function onBeforeRespond(Event $event): void
   {
+    // Require a prepared frontend redirect.
     if($this->providerLogoutRedirect === null || !$this->getApplication()->isClient('site'))
     {
       return;
     }
     $app = $this->getApplication();
 
+    // Find Joomla's local logout destination.
     foreach($app->getHeaders() as $header)
     {
+      // Preserve the destination and send the browser to Hitobito.
       if(strcasecmp($header['name'], 'Location') === 0 && $this->isLocalLogoutUrl($header['value']))
       {
         // The provider accepts only registered callback URLs. Restore Joomla's chosen
@@ -550,24 +622,32 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
 
-  /** Restore the normal Joomla logout destination after the provider returns. */
+  /**
+   * Restore Joomla's logout destination after a valid provider callback.
+   *
+   * @return bool Whether the callback redirected to the saved destination.
+   */
   protected function finishProviderLogout(): bool
   {
     $app   = $this->getApplication();
     $state = $app->getInput()->get('state', null, 'raw');
 
+    // Recognize the provider logout callback.
     if(!$app->isClient('site') || !\is_string($state) || !str_starts_with($state, 'hitobito-logout.'))
     {
       return false;
     }
     $data = $app->getUserState('hitobitauth.logout_return');
 
+    // Match the callback to the saved session state.
     if(!\is_array($data) || !\is_string($data['state'] ?? null) || !hash_equals($data['state'], $state))
     {
       return false;
     }
+    // Consume the matched callback state.
     $app->setUserState('hitobitauth.logout_return', null);
 
+    // Reject expired state or an invalid destination.
     if(($data['expires'] ?? 0) <= time() || !\is_string($data['return'] ?? null) || !$this->isLocalLogoutUrl($data['return']))
     {
       return false;
@@ -577,20 +657,28 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     return true;
   }
 
-  /** Root-relative form actions also stay on this site; reject network-path URLs and backslashes. */
+  /**
+   * Check whether a logout URL points to the Joomla site.
+   *
+   * @param string $url The form action or redirect destination.
+   * @return bool Whether the destination is local.
+   */
   protected function isLocalLogoutUrl(string $url): bool
   {
+    // Reject ambiguous and unsafe URL forms.
     if(str_contains($url, \chr(92)) || preg_match('/[\x00-\x20]/', $url) || str_starts_with($url, '//'))
     {
       return false;
     }
     $parts = parse_url($url);
 
+    // Reject unparseable destinations.
     if($parts === false)
     {
       return false;
     }
 
+    // Accept relative destinations without a scheme.
     if(!isset($parts['host']))
     {
       return !isset($parts['scheme']);
@@ -599,10 +687,17 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     return Uri::isInternal($url);
   }
 
+  /**
+   * Add the provider logout option to eligible frontend HTML responses.
+   *
+   * @param Event $event The Joomla render event.
+   * @return void
+   */
   public function onAfterRender(Event $event): void
   {
     $app = $this->getApplication();
 
+    // Restrict checkbox injection to eligible HTML responses.
     if($this->getProviderLogoutCredentials() === null || $app->getDocument()->getType() !== 'html')
     {
       return;
@@ -610,20 +705,34 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     $app->setBody($this->addProviderLogoutCheckbox($app->getBody()));
   }
 
-  /** Enhance rendered local logout forms, including the standard login module, without template overrides. */
+  /**
+   * Insert the provider logout checkbox into rendered Joomla logout forms.
+   *
+   * @param string $html The rendered response body.
+   * @return string The response body with eligible forms updated.
+   */
   protected function addProviderLogoutCheckbox(string $html): string
   {
+    // Resolve the configured or translated checkbox label.
     $label = trim($this->params->get('logout_checkbox_label', ''));
     $label = $label !== '' ? $label : Text::_('PLG_SYSTEM_HITOBITOAUTH_LOGOUT_CHECKBOX');
 
+    /**
+     * Add the checkbox to a matching local logout form.
+     *
+     * @param list<string> $match The matched HTML form.
+     * @return string The original or updated form markup.
+     */
     return preg_replace_callback('~<form\b[^>]*>.*?</form\s*>~is', function ($match) use ($label) {
       $previous = libxml_use_internal_errors(true);
+      // Parse the form with temporary libxml error handling.
       try
       {
         $dom = new \DOMDocument('1.0', 'UTF-8');
         $dom->loadHTML('<?xml encoding="UTF-8">' . $match[0], LIBXML_NONET | LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
         $form = $dom->getElementsByTagName('form')->item(0);
 
+        // Leave nonlocal or non-POST forms alone.
         if( !$form || strtolower($form->getAttribute('method')) !== 'post' ||
             !$this->isLocalLogoutUrl($form->getAttribute('action'))
         )
@@ -633,27 +742,33 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
         parse_str((new Uri(html_entity_decode($form->getAttribute('action'), ENT_QUOTES, 'UTF-8')))->getQuery(), $query);
 
+        // Read routing parameters from the form fields.
         foreach($form->getElementsByTagName('input') as $input)
         {
+          // Avoid adding a duplicate checkbox.
           if($input->getAttribute('name') === 'hitobito_logout')
           {
             return $match[0];
           }
 
+          // Prefer submitted routing values.
           if(\in_array($input->getAttribute('name'), ['option', 'task'], true))
           {
             $query[$input->getAttribute('name')] = $input->getAttribute('value');
           }
         }
 
+        // Skip forms for other actions.
         if(($query['task'] ?? '') !== 'user.logout' || ($query['option'] ?? 'com_users') !== 'com_users')
         {
           return $match[0];
         }
         $button = null;
 
+        // Find the first submit button.
         foreach($form->getElementsByTagName('button') as $candidate)
         {
+          // Use this button as the insertion point.
           if(\in_array(strtolower($candidate->getAttribute('type')), ['', 'submit'], true))
           {
             $button = $candidate;
@@ -661,16 +776,19 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
           }
         }
 
+        // Leave forms without a submit button alone.
         if($button === null)
         {
           return $match[0];
         }
 
+        // Build the checkbox and its container.
         $id      = 'hitobito-logout-' . bin2hex(random_bytes(6));
         $wrapper = $dom->createElement('div');
         $wrapper->setAttribute('class', 'hitobito-logout-option form-check d-flex align-items-center mb-3');
         $checkbox = $dom->createElement('input');
 
+        // Set the checkbox attributes.
         foreach([
           'type'    => 'checkbox', 'name' => 'hitobito_logout', 'value' => '1', 'id' => $id,
           'checked' => 'checked', 'class' => 'form-check-input mb-2'] as $name => $value)
@@ -678,6 +796,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
           $checkbox->setAttribute($name, $value);
         }
 
+        // Add the text label and insert the control before the button.
         $text = $dom->createElement('label');
         $text->setAttribute('for', $id);
         $text->setAttribute('class', 'form-check-label ms-2');
@@ -688,6 +807,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
         return $dom->saveHTML($form);
       }
+      // Restore libxml error handling.
       finally
       {
         libxml_clear_errors();
@@ -697,18 +817,16 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   * Creates the additional hitobito login button
+   * Register the Hitobito login button and its assets on the frontend.
    *
-   * @param   Event  $event  The event we are handling
-   *
-   * @return  void
-   *
+   * @param Event $event The login buttons event receiving the button definition.
+   * @return void
    * @see     AuthenticationHelper::getLoginButtons()
-   *
    * @since   4.0.0
    */
   public function onUserLoginButtons(Event $event): void
   {
+    // Add the OAuth login option on the frontend.
     if($this->getApplication()->isClient('site'))
     {
       /** @var Joomla\CMS\WebAsset\WebAssetManager $wa */
@@ -740,13 +858,10 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   * Adds the hitobito id field to the user editing form
+   * Load the Hitobito ID field and restrict frontend editing.
    *
-   * @param   Event  $event  The event we are handling
-   *
-   * @return  void
-   *
-   * @throws  Exception
+   * @param Event $event The form preparation event.
+   * @return void
    * @since   4.0.0
    */
   public function onContentPrepareForm(Event $event): void
@@ -769,6 +884,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     // Modify only forms that have the correct context
     $context = $form->getName();
 
+    // Skip forms outside the supported user contexts.
     if(!\in_array($context, $this->allowedContext))
     {
       $this->setResult($event, true);
@@ -789,12 +905,15 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     Form::addFormPath(JPATH_PLUGINS . '/' . $this->_type . '/' . $this->_name . '/forms');
     $form->loadFile('user-form', false);
 
+    // Apply frontend-specific field restrictions.
     if($this->getApplication()->isClient('site'))
     {
+      // Hide the link field during registration.
       if($context === 'com_users.registration')
       {
         $form->removeField('hitobito_id', 'params');
       }
+      // Protect the link field in frontend profile edits.
       else
       {
         $form->setFieldAttribute('hitobito_id', 'readonly', 'true', 'params');
@@ -806,17 +925,25 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     return;
   }
 
-  /** Reject forged frontend identity changes, including submissions outside the normal forms. */
+  /**
+   * Block frontend changes to the linked Hitobito identity.
+   *
+   * @param BeforeSaveEvent $event The user data and proposed changes.
+   * @return void
+   */
   public function onUserBeforeSave(BeforeSaveEvent $event): void
   {
+    // Allow administrator edits and internal synchronization.
     if(!$this->getApplication()->isClient('site') || $this->syncingHitobitoUser)
     {
       return;
     }
 
+    // Compare the stored link with the submitted link.
     $old = new Registry($event->getUser()['params'] ?? '');
     $new = new Registry($event->getData()['params'] ?? '');
 
+    // Reject a changed Hitobito ID.
     if((int) $old->get('hitobito_id', 0) !== (int) $new->get('hitobito_id', 0))
     {
       $this->getApplication()->enqueueMessage(Text::_('PLG_SYSTEM_HITOBITOAUTH_ID_READONLY'), 'warning');
@@ -825,19 +952,20 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   * Method to append the required information to the $response object.
+   * Populate Joomla's authentication response from the validated Hitobito profile.
    *
-   * @param   array           $options       Options array
-   * @param   AuthResponse    $response      Authentication response object
-   *
-   * @return  bool            true on success, false otherwise
+   * @param array<string, mixed> $options The Joomla authentication options.
+   * @param AuthResponse $response The response to populate.
+   * @return bool|null True on success, false on rejection, or null when OAuth was not validated.
    */
   public function onUserAuthenticate($options, &$response)
   {
+    // Use only a validated OAuth profile.
     if($this->oauthValidated)
     {
       $response->type = 'JOAuth';
 
+      // Reject missing accounts and disallowed groups.
       if( $this->hitobito_user === false ||
          ($this->params->get('grouprestriction', false) && !\in_array($this->params->get('hitobito_groupid', 0), $this->groups))
       )
@@ -858,6 +986,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
         return false;
       }
+      // Build the response for a new Joomla account.
       elseif($this->hitobito_user === true)
       {
         // authentification successful, joomla user dont exist
@@ -891,10 +1020,12 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       $response->params        = $this->hitobito_user->params;
       $response->error_message = '';
 
+      // Select the administrator language.
       if($this->getApplication()->isClient('administrator'))
       {
         $response->language = $this->hitobito_user->getParam('admin_language');
       }
+      // Select the frontend language.
       else
       {
         $response->language = $this->hitobito_user->getParam('language');
@@ -905,26 +1036,17 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   * Login authentication function for OAuth.
+   * Dispatch Joomla login events and store the user in the session on success.
    *
-   * Username and encoded password are passed the onUserLogin event which
-   * is responsible for the user validation. A successful validation updates
-   * the current session record with the user's details.
-   *
-   * Username and encoded password are sent as credentials (along with other
-   * possibilities) to each observer (authentication plugin) for user
-   * validation.  Successful validation will update the current session with
-   * the user details.
-   *
-   * @param   array           $options    Array('action' => core.login.site)
-   * @param   AuthResponse    $response   Object with user info
-   *
-   * @return  bool     True on success, false otherwise   *
+   * @param array<string, mixed> $options The Joomla login options.
+   * @param AuthResponse $response The prepared authentication response.
+   * @return void
    */
   protected function login($options, $response)
   {
     PluginHelper::importPlugin('user');
 
+    // Dispatch login for a successful authentication response.
     if($response->status === Authentication::STATUS_SUCCESS && !$this->error)
     {
       // OK, the credentials are authenticated and user is authorised from Oauth endpoint.
@@ -943,6 +1065,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
        */
       $user = $this->hitobito_user;
 
+      // Carry through Joomla's cookie login marker.
       if($response->type == 'Cookie')
       {
         $user->set('cookieLogin', true);
@@ -982,6 +1105,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
         $this->setMessage(Text::sprintf('PLG_SYSTEM_HITOBITOAUTH_USERLOGIN_FAILED_EXT', $response->fullname), 'error');
       }
     }
+    // Report a failed authentication response.
     else
     {
       // Authentication failed
@@ -1002,19 +1126,20 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Search for Joomla user by hitobito-id.
+   * Find a Joomla user by the stored Hitobito ID.
    *
-   * @param   integer      $hitobito_id   User id fetched from OAuth response
-   *
-   * @return  User|bool   object on success, true if no Joomla user found, false if no Hitobito user   *
+   * @param int $hitobito_id The ID returned by Hitobito.
+   * @return User|bool The matching user, true if unlinked, or false for an invalid ID.
    */
   protected function getUserByHitobitoID($hitobito_id)
   {
+    // Reject a missing or invalid ID.
     if(!isset($hitobito_id) || $hitobito_id < 0)
     {
       return false;
     }
 
+    // Query for candidate user records by stored parameters.
     $db    = Factory::getContainer()->get(DatabaseInterface::class);
     $query = $db->getQuery(true);
 
@@ -1027,16 +1152,19 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
     $id = false;
 
+    // Check each candidate for an exact Hitobito ID match.
     foreach($users as $user)
     {
       $params = json_decode($user->params);
 
+      // Keep only an exact match for the stored identity.
       if(isset($params->hitobito_id) && \intval($params->hitobito_id) === $hitobito_id)
       {
         $id = $user->id;
       }
     }
 
+    // Report that no account is linked.
     if(!$id)
     {
       return true;
@@ -1045,15 +1173,23 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     return Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($id);
   }
 
-  /** Prepare and persist the authenticated account before dispatching login events. */
+  /**
+   * Prepare the authentication response and synchronize the Joomla account when enabled.
+   *
+   * @param array<string, mixed> $profile The validated Hitobito profile.
+   * @return AuthResponse The resulting Joomla authentication response.
+   * @throws \RuntimeException If account synchronization fails.
+   */
   protected function prepareUser(array $profile): AuthResponse
   {
+    // Resolve the profile's roles and linked Joomla account.
     $this->credentials   = $profile;
     $this->roles         = $this->getRolesOfGroup($this->params->get('hitobito_groupid', 0));
     $this->hitobito_user = $this->getUserByHitobitoID($profile['id']);
     $response            = new AuthResponse();
     $this->onUserAuthenticate([], $response);
 
+    // Reject profiles outside the configured group allowlist.
     if(!$this->isAllowedUsergroup())
     {
       $response->status = Authentication::STATUS_FAILURE;
@@ -1062,12 +1198,15 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       return $response;
     }
 
+    // Synchronize only a successful authentication response.
     if($response->status === Authentication::STATUS_SUCCESS)
     {
+      // Register an unlinked profile when enabled.
       if($this->hitobito_user === true && $this->params->get('registrationallowed', true))
       {
         $this->registerUser($response);
       }
+      // Update a linked account when enabled.
       elseif($this->hitobito_user instanceof User && $this->params->get('updateallowed', true))
       {
         $this->updateUser();
@@ -1077,11 +1216,20 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     return $response;
   }
 
-  /** A rejected or throwing save must prevent login, with the bypass always reset. */
+  /**
+   * Save the linked Joomla user and always clear the synchronization flag.
+   *
+   * @param User $user The account to persist.
+   * @param bool $updateOnly Whether saving is limited to an existing account.
+   * @return void
+   * @throws \RuntimeException If mapping or saving fails.
+   */
   protected function saveHitobitoUser(User $user, bool $updateOnly = false): void
   {
+    // Validate and save the linked account.
     try
     {
+      // Stop if group mapping was rejected.
       if($this->error)
       {
         throw new \RuntimeException('Invalid user group mapping.');
@@ -1089,17 +1237,20 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
 
       $this->syncingHitobitoUser = true;
 
+      // Treat a rejected save or missing user ID as a failure.
       if(!$user->save($updateOnly) || (int) $user->id <= 0)
       {
         throw new \RuntimeException('User save was rejected.');
       }
     }
+    // Mark the account unusable for this login.
     catch (\Throwable $e)
     {
       $this->error         = true;
       $this->hitobito_user = false;
       throw new \RuntimeException('PLG_SYSTEM_HITOBITOAUTH_USER_SAVE_FAILED', 0, $e);
     }
+    // Always clear the synchronization flag.
     finally
     {
       $this->syncingHitobitoUser = false;
@@ -1107,11 +1258,11 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Method to create a new CMS user based on hitobito data
+   * Create a Joomla account from the authenticated Hitobito profile.
    *
-   * @param   AuthResponse   $response   Authentication response object
-   *
-   * @return  void
+   * @param AuthResponse $response The prepared identity and contact details.
+   * @return void
+   * @throws \RuntimeException If the account cannot be saved.
    */
   protected function registerUser($response)
   {
@@ -1139,9 +1290,10 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Method to update a CMS user based on hitobito data
+   * Synchronize the user's name, groups, and Hitobito link.
    *
-   * @return  void
+   * @return void
+   * @throws \RuntimeException If the account cannot be saved.
    */
   protected function updateUser()
   {
@@ -1154,18 +1306,19 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Get roles of this user based on a Hitobito group.
+   * Collect the user's role classes for the given Hitobito group.
    *
-   * @param   integer   $group_id   ID of the Hitobito group id to be used
-   *
-   * @return  array     Array with available roles of this user
+   * @param int|string $group_id The configured Hitobito group ID.
+   * @return list<string> The matching role classes.
    */
   protected function getRolesOfGroup($group_id)
   {
     $group_roles = [];
 
+    // Collect role classes for the configured group.
     foreach($this->credentials['roles'] as $key => $role)
     {
+      // Keep roles belonging to that group.
       if($role['group_id'] == $group_id)
       {
         //array_push($group_roles, $role['name']);
@@ -1177,9 +1330,9 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Get CMS usergroups based on Hitobito roles
+   * Map Hitobito roles to Joomla groups and fall back to the configured default.
    *
-   * @return  array     Array with associated usergroups
+   * @return list<int|string> The Joomla group IDs.
    */
   protected function getUsergroups()
   {
@@ -1193,8 +1346,10 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       // Perform mapping
       $usergroups = [];
 
+      // Evaluate the configured role-to-group mappings.
       foreach($this->params->get('groupmapping', false) as $key => $map)
       {
+        // Apply mappings for roles the user actually has.
         if(\in_array($map->hitobito_group, $this->roles))
         {
           if($this->checkSU($map->cms_group))
@@ -1204,6 +1359,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
             $this->setMessage(Text::_('PLG_SYSTEM_HITOBITOAUTH_SU_ERROR'), 'error');
             $this->error = true;
           }
+          // Keep the permitted Joomla group.
           else
           {
             array_push($usergroups, $map->cms_group);
@@ -1222,11 +1378,10 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Checks if usergroup is super user
+   * Check whether a Joomla group grants global administrator access.
    *
-   * @param   integer   $group_id   ID of the user group to be checked
-   *
-   * @return  bool   True if it is super admin, false otherwise
+   * @param int|string $group_id The Joomla group ID.
+   * @return bool Whether the group grants core.admin.
    */
   protected function checkSU($group_id)
   {
@@ -1234,9 +1389,9 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Resets all user states
+   * Clear the OAuth client context and queued session messages.
    *
-   * @return  void
+   * @return void
    */
   protected function resetUserSate()
   {
@@ -1246,9 +1401,9 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Checks if this user is part of an allowed Hitobito usergroup
+   * Check the profile against the configured Hitobito group allowlist.
    *
-   * @return  bool
+   * @return bool Whether the user's group membership allows login.
    */
   protected function isAllowedUsergroup()
   {
@@ -1264,6 +1419,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     $allowed_ids = explode(',', $allowed_ids);
     $allowed_ids = ArrayHelper::toInteger($allowed_ids);
 
+    // Check the user's groups against the allowlist.
     foreach($this->credentials['roles'] as $role)
     {
       if(\in_array($role['group_id'], $allowed_ids))
@@ -1277,12 +1433,11 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Add a message to the user session
+   * Queue a message in the session for display after a redirect.
    *
-   * @param   string   $msg   The message content
-   * @param   string   $type  The message type
-   *
-   * @return  int      Number of messages in the session
+   * @param string $msg The message text.
+   * @param string $type The Joomla message type.
+   * @return int The number of queued messages.
    */
   protected function setMessage($msg, $type = 'message')
   {
@@ -1299,14 +1454,15 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   *  Enqueue all messages
+   * Transfer queued session messages to Joomla in severity order.
    *
-   * @return  bool  True on success
+   * @return true|null True if the queue was empty or null after processing it.
    */
   protected function printMessages()
   {
     $messages = $this->getApplication()->setUserState('hitobitauth.msg', []);
 
+    // Skip an empty message queue.
     if(empty($messages))
     {
       return true;
@@ -1324,6 +1480,7 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
     // Enqueue messages in the required order
     foreach($order as $type)
     {
+      // Combine messages of this severity in one notice.
       if(!empty($grouped[$type]))
       {
         Factory::getApplication()->enqueueMessage(implode('<br>', $grouped[$type]), $type);
@@ -1332,16 +1489,16 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   * Returns the plugin result
+   * Record a plugin result using the event's supported result format.
    *
-   * @param   Event  $event  The event object
-   * @param   mixed  $value  The value to be added to the result
-   * @param   bool   $array  True, if the reuslt has to be added/set to the result array. False to override the boolean result value.
-   *
-   * @return  void
+   * @param Event $event The event receiving the result.
+   * @param mixed $value The value to record.
+   * @param bool $array Whether legacy events store results in an array.
+   * @return void
    */
   private function setResult(Event $event, $value, $array = true): void
   {
+    // Use the event's native result API when available.
     if($event instanceof ResultAwareInterface)
     {
       $event->addResult($value);
@@ -1349,12 +1506,14 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
       return;
     }
 
+    // Append to the legacy result list.
     if($array)
     {
       $result   = $event->getArgument('result', []) ?: [];
       $result   = \is_array($result) ? $result : [];
       $result[] = $value;
     }
+    // Record the legacy boolean result.
     else
     {
       $result = $event->getArgument('result', true) ?: true;
@@ -1365,15 +1524,15 @@ class Hitobitoauth extends CMSPlugin implements SubscriberInterface
   }
 
   /**
-   * Returns the plugin error
+   * Attach an error message to a compatible Joomla event.
    *
-   * @param   Event  $event    The event object
-   * @param   mixed  $message  The message to be added to the error
-   *
-   * @return  void
+   * @param Event $event The event receiving the error.
+   * @param mixed $message The error to attach.
+   * @return void
    */
   private function setError(Event $event, $message): void
   {
+    // Set the error details on supported events.
     if($event instanceof EventInterface)
     {
       $event->setArgument('error', $message);

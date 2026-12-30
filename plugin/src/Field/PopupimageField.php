@@ -43,16 +43,20 @@ class PopupimageField extends FormField
    */
   protected $hiddenDescription = false;
 
+  /**
+   * Translate the label for the example image field.
+   *
+   * @return string The translated label.
+   */
   protected function getLabel()
   {
     return Text::_($this->element['label']);
   }
 
   /**
-   * Method to get the user field input markup.
+   * Load the popup assets and render the button for the configured image.
    *
-   * @return  string  The field input markup.
-   *
+   * @return string The example image button markup.
    * @since   1.6
    */
   protected function getInput()
@@ -68,6 +72,7 @@ class PopupimageField extends FormField
     $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
     $wa->registerAndUseScript('hitobitoauth.script', 'plg_system_hitobitoauth/hitobitoauth.js');
 
+    // Build the example image URL and popup button.
     $path = Uri::root() . 'media/plg_system_hitobitoauth/images/' . $this->element['value'];
     $html = '<button class="btn btn-outline-secondary" onclick="popupImage(event, \'' . $path . '\')">' . Text::_('PLG_SYSTEM_HITOBITOAUTH_SHOW_IMAGE') . '</button>';
 

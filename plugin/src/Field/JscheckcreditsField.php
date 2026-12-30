@@ -44,10 +44,9 @@ class JscheckcreditsField extends FormField
   protected $hiddenDescription = false;
 
   /**
-   * Method to get the field label markup.
+   * Render the button that starts the administrator's OAuth credential check.
    *
-   * @return  string  The field label markup.
-   *
+   * @return string The credential check button markup.
    * @since   1.7.0
    */
   protected function getLabel()
@@ -58,10 +57,9 @@ class JscheckcreditsField extends FormField
   }
 
   /**
-   * Method to get the field input markup.
+   * Load translations and the script for the credential check button.
    *
-   * @return  string  The field input markup.
-   *
+   * @return string An empty string because the button is rendered as the label.
    * @since   1.7.0
    */
   protected function getInput()
@@ -76,6 +74,7 @@ class JscheckcreditsField extends FormField
     /** @var Joomla\CMS\WebAsset\WebAssetManager $wa */
     $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
 
+    // Load the credential check script.
     $wa->registerAndUseScript('hitobitoauth.script', 'plg_system_hitobitoauth/hitobitoauth.js');
 
     return '';
