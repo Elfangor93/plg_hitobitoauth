@@ -12,7 +12,6 @@ namespace Schlumpf\Plugin\System\Hitobitoauth\Extension;
 
 \defined('_JEXEC') || die;
 
-// Plugin events
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Authentication\Authentication;
 use Joomla\CMS\Authentication\AuthenticationResponse as AuthResponse;
@@ -21,8 +20,6 @@ use Joomla\CMS\Event\User\BeforeSaveEvent;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
-
-// Other sources
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Plugin\PluginHelper;
