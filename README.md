@@ -108,3 +108,21 @@ request timeouts, full callback behavior when account saves fail or throw, logou
 form rendering, opt-out/CSRF protection, refresh failures, and safe logout returns. An actual
 provider login and the administrator credential-check popup still require a
 browser integration check.
+
+
+## Development and releases
+
+The Joomla extension lives in `plugin/`. Run `composer install` from the repository
+root to install the development tools.
+
+- `composer cs-check` checks formatting and `composer cs-fix` applies PHP-CS-Fixer.
+- `composer phpcs` checks the PHPCS rules and `composer phpcbf` applies fixable rules.
+  Both formatters use `header.txt` for PHP file headers.
+- `composer phpstan` runs static analysis and `composer rector` previews Rector
+  changes. Place an unpacked Joomla installation with its bundled dependencies
+  in `joomla/` before running these commands.
+- `php tools/fixindent.php` checks indentation. Add `fix` to apply changes.
+
+Pull requests build an installable ZIP as a workflow artifact. Pushing a version
+tag such as `v2.1.0` builds the same package and attaches it to a GitHub release.
+The ZIP contains the contents of `plugin/`, with `hitobitoauth.xml` at its root.

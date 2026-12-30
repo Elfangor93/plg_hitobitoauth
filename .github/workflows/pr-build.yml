@@ -1,0 +1,38 @@
+name: PR Build ZIP
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-pr-zip:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Build installable ZIP
+        env:
+          ZIP_NAME: plg_hitobitoauth-pr-${{ github.event.pull_request.number }}.zip
+        run: |
+          mkdir -p dist
+          cd plugin
+          zip -r "../dist/${ZIP_NAME}" hitobitoauth.xml script.php forms language media services src
+
+      - name: Verify installable ZIP structure
+        env:
+          ZIP_NAME: plg_hitobitoauth-pr-${{ github.event.pull_request.number }}.zip
+        run: |
+          unzip -t "dist/${ZIP_NAME}"
+          unzip -Z1 "dist/${ZIP_NAME}" | grep -qx 'hitobitoauth.xml'
+
+      - name: Upload installable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: plg_hitobitoauth-pr-${{ github.event.pull_request.number }}
+          path: dist/plg_hitobitoauth-pr-${{ github.event.pull_request.number }}.zip
+          retention-days: 60
+          if-no-files-found: error
